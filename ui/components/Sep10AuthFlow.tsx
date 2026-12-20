@@ -307,7 +307,13 @@ function TokenDisplay({ jwt }: { jwt: string }) {
   );
 }
 
-function AuthStatusBadge({ wallet }: { wallet: WalletInfo }) {
+function AuthStatusBadge({
+  wallet,
+  status = "authenticated",
+}: {
+  wallet: WalletInfo;
+  status?: string;
+}) {
   const [age, setAge] = useState(0);
   useEffect(() => {
     const iv = setInterval(() => setAge((a) => a + 1), 1000);
@@ -316,20 +322,23 @@ function AuthStatusBadge({ wallet }: { wallet: WalletInfo }) {
 
   const expiresIn = 86400 - age;
   const pct = Math.max(0, (expiresIn / 86400) * 100);
+  const presentation = getStatusPresentation(status);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       {/* Status banner */}
       <div
+        data-testid="sep10-status-banner"
+        data-status={status}
         style={{
           display: "flex",
           alignItems: "center",
           gap: 12,
           padding: "14px 16px",
           borderRadius: 10,
-          border: "1px solid rgba(0,255,157,0.3)",
-          background: "rgba(0,255,157,0.06)",
-          boxShadow: "0 0 30px rgba(0,255,157,0.08)",
+          border: `1px solid ${presentation.borderColor}`,
+          background: presentation.background,
+          boxShadow: presentation.boxShadow,
         }}
       >
         <div
@@ -337,8 +346,8 @@ function AuthStatusBadge({ wallet }: { wallet: WalletInfo }) {
             width: 10,
             height: 10,
             borderRadius: "50%",
-            background: "#00ff9d",
-            boxShadow: "0 0 14px #00ff9d",
+            background: presentation.color,
+            boxShadow: presentation.dotShadow,
             flexShrink: 0,
             animation: "sep10-pulse 2s infinite",
           }}
@@ -348,14 +357,14 @@ function AuthStatusBadge({ wallet }: { wallet: WalletInfo }) {
             style={{
               fontSize: 12,
               fontWeight: 700,
-              color: "#00ff9d",
+              color: presentation.color,
               letterSpacing: "0.1em",
             }}
           >
-            AUTHENTICATED
+            {presentation.label}
           </div>
           <div style={{ fontSize: 10, color: "#3a5070", marginTop: 2 }}>
-            Session active · SEP-10 verified
+            {presentation.description}
           </div>
         </div>
         <div style={{ textAlign: "right" }}>
@@ -368,7 +377,7 @@ function AuthStatusBadge({ wallet }: { wallet: WalletInfo }) {
             style={{
               fontSize: 13,
               fontWeight: 700,
-              color: "#00ff9d",
+              color: presentation.color,
               fontFamily: "monospace",
             }}
           >
@@ -456,6 +465,67 @@ function AuthStatusBadge({ wallet }: { wallet: WalletInfo }) {
         ))}
       </div>
     </div>
+  );
+}
+
+// ─── Status Presentation ──────────────────────────────────────────────────────
+
+type Sep10Status = "authenticated" | "pending" | "failed";
+
+interface StatusPresentation {
+  label: string;
+  description: string;
+  color: string;
+  borderColor: string;
+  background: string;
+  boxShadow: string;
+  dotShadow: string;
+}
+
+const STATUS_PRESENTATIONS: Record<Sep10Status, StatusPresentation> = {
+  authenticated: {
+    label: "AUTHENTICATED",
+    description: "Session active · SEP-10 verified",
+    color: "#00ff9d",
+    borderColor: "rgba(0,255,157,0.3)",
+    background: "rgba(0,255,157,0.06)",
+    boxShadow: "0 0 30px rgba(0,255,157,0.08)",
+    dotShadow: "0 0 14px #00ff9d",
+  },
+  pending: {
+    label: "PENDING",
+    description: "Awaiting SEP-10 verification",
+    color: "#79d4fd",
+    borderColor: "rgba(121,212,253,0.3)",
+    background: "rgba(121,212,253,0.06)",
+    boxShadow: "0 0 30px rgba(121,212,253,0.08)",
+    dotShadow: "0 0 14px #79d4fd",
+  },
+  failed: {
+    label: "FAILED",
+    description: "SEP-10 verification did not complete",
+    color: "#ff5050",
+    borderColor: "rgba(255,80,80,0.3)",
+    background: "rgba(255,80,80,0.06)",
+    boxShadow: "0 0 30px rgba(255,80,80,0.08)",
+    dotShadow: "0 0 14px #ff5050",
+  },
+};
+
+/** Neutral fallback used for any status value that is not explicitly known. */
+const NEUTRAL_STATUS_PRESENTATION: StatusPresentation = {
+  label: "UNKNOWN STATUS",
+  description: "Status unavailable",
+  color: "#8aaad4",
+  borderColor: "rgba(138,170,212,0.3)",
+  background: "rgba(138,170,212,0.06)",
+  boxShadow: "0 0 30px rgba(138,170,212,0.08)",
+  dotShadow: "0 0 14px #8aaad4",
+};
+
+function getStatusPresentation(status: string): StatusPresentation {
+  return (
+    STATUS_PRESENTATIONS[status as Sep10Status] ?? NEUTRAL_STATUS_PRESENTATION
   );
 }
 
@@ -1755,3 +1825,5 @@ export default function SEP10AuthFlow() {
     </AnchorErrorBoundary>
   );
 }
+
+export { AuthStatusBadge, getStatusPresentation };
