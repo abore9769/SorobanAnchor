@@ -139,4 +139,17 @@ describe("AnchorErrorBoundary", () => {
     );
     expect(screen.getByText("custom fallback")).toBeInTheDocument();
   });
+
+  it("renders recovery guidance distinguishing safe retry from reload or report", () => {
+    render(
+      <AnchorErrorBoundary>
+        <AlwaysThrow message="network timeout" />
+      </AnchorErrorBoundary>
+    );
+    const guidance = screen.getByTestId("recovery-guidance");
+    expect(guidance).toBeInTheDocument();
+    expect(guidance).toHaveTextContent(/safe to retry/i);
+    expect(guidance).toHaveTextContent(/reload/i);
+    expect(guidance).toHaveTextContent(/report/i);
+  });
 });
