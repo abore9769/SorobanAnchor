@@ -244,6 +244,60 @@
     font-size: 12px;
     padding: 12px;
   }
+
+  .code-block code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .endpoint-url {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+}
+
+/* Narrow Mobile Screens */
+@media (max-width: 480px) {
+  .api-request-panel {
+    padding: 12px;
+    gap: 8px;
+  }
+
+  .section-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
+  .section-content {
+    padding: 12px;
+  }
+
+  .code-block {
+    padding: 10px;
+    font-size: 11px;
+  }
+
+  .code-block code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .endpoint-url {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .copy-button {
+    width: 100%;
+    justify-content: center;
+  }
 }
 
 /* Dark Mode Support */

@@ -273,6 +273,39 @@ describe('ApiRequestPanel', () => {
       });
     });
 
+    it('exposes accessible names and tooltips on icon-only controls', () => {
+      render(
+        <ApiRequestPanel
+          endpoint={mockEndpoint}
+          requestBody={{ test: 'data' }}
+          response={{ result: 'success' }}
+        />
+      );
+
+      const copyButtons = screen.getAllByRole('button', { name: /copy/i });
+      expect(copyButtons.length).toBeGreaterThanOrEqual(4);
+      copyButtons.forEach(button => {
+        expect(button).toHaveAttribute('title');
+        expect(button.getAttribute('title')).toMatch(/copy/i);
+      });
+    });
+
+    it('marks the error icon as decorative or labelled', () => {
+      render(
+        <ApiRequestPanel
+          endpoint={mockEndpoint}
+          error="Network error occurred"
+        />
+      );
+
+      const errorIcon = screen.getByText('⚠️');
+      const isHidden = errorIcon.getAttribute('aria-hidden') === 'true';
+      const hasLabel =
+        Boolean(errorIcon.getAttribute('aria-label')) ||
+        Boolean(errorIcon.getAttribute('title'));
+      expect(isHidden || hasLabel).toBe(true);
+    });
+
     it('uses semantic HTML', () => {
       const { container } = render(
         <ApiRequestPanel

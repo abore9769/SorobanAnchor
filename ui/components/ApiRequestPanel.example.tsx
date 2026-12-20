@@ -13,24 +13,24 @@ export const ApiRequestPanelExamples: React.FC = () => {
 
   // Example 1: Submit Attestation
   const attestationExample = {
-    endpoint: 'https://api.anchorkit.stellar.org/v1/attestations',
+    endpoint: 'https://api.example.invalid/v1/attestations',
     method: 'POST' as const,
     requestBody: {
-      issuer: 'GANCHOR123...',
-      subject: 'GUSER456...',
+      issuer: 'example-issuer-0001',
+      subject: 'example-subject-0002',
       timestamp: 1708819200,
-      payload_hash: 'abc123def456...',
-      signature: 'sig789xyz...',
+      payload_hash: 'example-payload-hash-0003',
+      signature: 'example-signature-0004',
     },
     headers: {
       'Content-Type': 'application/json',
-      'Authorization': 'Bearer <token>',
+      'Authorization': 'Bearer EXAMPLE_TOKEN_NOT_REAL',
     },
   };
 
   // Example 2: Get Anchor Info
   const anchorInfoExample = {
-    endpoint: 'https://api.anchorkit.stellar.org/v1/anchors/GANCHOR123',
+    endpoint: 'https://api.example.invalid/v1/anchors/example-anchor-0001',
     method: 'GET' as const,
     headers: {
       'Content-Type': 'application/json',
@@ -39,16 +39,16 @@ export const ApiRequestPanelExamples: React.FC = () => {
 
   // Example 3: Register Attestor
   const registerAttestorExample = {
-    endpoint: 'https://api.anchorkit.stellar.org/v1/attestors',
+    endpoint: 'https://api.example.invalid/v1/attestors',
     method: 'POST' as const,
     requestBody: {
-      address: 'GANCHOR123...',
+      address: 'example-attestor-0001',
       services: ['deposits', 'withdrawals', 'kyc'],
-      endpoint: 'https://anchor.example.com',
+      endpoint: 'https://anchor.example.invalid',
     },
     headers: {
       'Content-Type': 'application/json',
-      'Authorization': 'Bearer <admin_token>',
+      'Authorization': 'Bearer EXAMPLE_ADMIN_TOKEN_NOT_REAL',
     },
   };
 
@@ -64,7 +64,7 @@ export const ApiRequestPanelExamples: React.FC = () => {
       // Mock response
       setResponse({
         success: true,
-        attestation_id: 'att_123456',
+        attestation_id: 'example-attestation-0001',
         status: 'confirmed',
         timestamp: Date.now(),
       });
@@ -109,7 +109,7 @@ export const ApiRequestPanelExamples: React.FC = () => {
           {...anchorInfoExample}
           response={{
             name: 'Example Anchor',
-            address: 'GANCHOR123...',
+            address: 'example-anchor-0001',
             services: ['deposits', 'withdrawals'],
             health_status: 'healthy',
             last_check: 1708819200,
@@ -123,7 +123,7 @@ export const ApiRequestPanelExamples: React.FC = () => {
           {...registerAttestorExample}
           response={{
             success: true,
-            attestor_id: 'GANCHOR123...',
+            attestor_id: 'example-attestor-0001',
             registered_at: 1708819200,
           }}
         />
@@ -132,7 +132,7 @@ export const ApiRequestPanelExamples: React.FC = () => {
       <section style={{ marginBottom: '48px' }}>
         <h2>Example 4: Error State</h2>
         <ApiRequestPanel
-          endpoint="https://api.anchorkit.stellar.org/v1/invalid"
+          endpoint="https://api.example.invalid/v1/invalid"
           method="POST"
           requestBody={{ test: 'data' }}
           error="Network error: Unable to reach server"
@@ -142,7 +142,7 @@ export const ApiRequestPanelExamples: React.FC = () => {
       <section style={{ marginBottom: '48px' }}>
         <h2>Example 5: Loading State</h2>
         <ApiRequestPanel
-          endpoint="https://api.anchorkit.stellar.org/v1/processing"
+          endpoint="https://api.example.invalid/v1/processing"
           method="POST"
           requestBody={{ operation: 'process' }}
           isLoading={true}
