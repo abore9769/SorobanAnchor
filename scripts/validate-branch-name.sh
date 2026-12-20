@@ -4,6 +4,34 @@
 
 set -euo pipefail
 
+usage() {
+    cat <<'EOF'
+Usage: validate-branch-name.sh [-h|--help]
+
+Validates the current git branch name against the project naming convention.
+
+Options:
+  -h, --help    Show this help message and exit.
+
+Exit codes:
+  0    Branch name is valid (or exempt: main, master, HEAD), or help was requested.
+  1    Branch name does not follow the convention.
+
+Required format: <type>/<short-description>
+Allowed types:   feat, fix, docs, chore, refactor, test, release
+Rules:           lowercase, hyphens only, description ≤ 40 chars
+
+See docs/branch-pr-hygiene.md for details.
+EOF
+}
+
+case "${1:-}" in
+    -h|--help)
+        usage
+        exit 0
+        ;;
+esac
+
 BRANCH=$(git rev-parse --abbrev-ref HEAD)
 PATTERN='^(feat|fix|docs|chore|refactor|test|release)/[a-z0-9][a-z0-9-]{0,39}$'
 EXEMPT='^(main|master|HEAD)$'

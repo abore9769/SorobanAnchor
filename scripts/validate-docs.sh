@@ -7,6 +7,7 @@
 #   3. Heading consistency                     — duplicate or malformed top-level headings
 #   4. Command example hygiene                 — bare `cargo`, `make`, and shell commands
 #   5. Stale placeholder text                  — TODO / FIXME / TBD / <YOUR_ patterns
+#   6. Script help text                        — major scripts expose `--help` usage
 #
 # Usage:
 #   bash scripts/validate-docs.sh              # check all docs
@@ -231,6 +232,32 @@ for file in "${MD_FILES[@]}"; do
 done
 
 [[ $WARNINGS -eq 0 ]] && pass "No stale placeholder text found"
+
+# ── 6. Script help text ──────────────────────────────────────────────────────
+
+section "Script Help Text"
+
+# Every major script must respond to `--help` with exit code 0 and non-empty
+# usage output. This check is offline and non-destructive: it only invokes
+# `--help` and never runs the script's real work.
+SCRIPTS_DIR="scripts"
+HELP_ERRORS_BEFORE=$ERRORS
+
+if [[ -d "$SCRIPTS_DIR" ]]; then
+  while IFS= read -r script; do
+    [[ -z "$script" ]] && continue
+    help_output=$(bash "$script" --help 2>&1) && help_status=0 || help_status=$?
+    if [[ $help_status -ne 0 ]]; then
+      fail "${script} --help exited with status ${help_status}"
+    elif [[ -z "${help_output//[[:space:]]/}" ]]; then
+      fail "${script} --help produced no usage output"
+    else
+      pass "${script} --help"
+    fi
+  done < <(find "$SCRIPTS_DIR" -maxdepth 1 -type f -name "*.sh" | sort)
+fi
+
+[[ $ERRORS -eq $HELP_ERRORS_BEFORE ]] && pass "All scripts expose help text"
 
 # ── Summary ──────────────────────────────────────────────────────────────────
 

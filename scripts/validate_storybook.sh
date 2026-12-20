@@ -12,6 +12,36 @@
 
 set -e
 
+usage() {
+    cat <<'EOF'
+Usage: bash scripts/validate_storybook.sh [options]
+
+Validates the AnchorKit Storybook assets: required pages exist, HTML files are
+well-formed, internal links resolve, and no blocking issues are present.
+
+Options:
+  -h, --help    Show this help message and exit
+
+Exit codes:
+  0  all checks passed (warnings may still be reported)
+  1  one or more checks failed
+EOF
+}
+
+for arg in "$@"; do
+    case "$arg" in
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $arg" >&2
+            usage >&2
+            exit 1
+            ;;
+    esac
+done
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STORYBOOK_DIR="$SCRIPT_DIR/../storybook"
 

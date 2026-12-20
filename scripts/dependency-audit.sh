@@ -41,12 +41,36 @@ QUICK=false
 CI_MODE=false
 REPORT=false
 
+usage() {
+    cat <<'EOF'
+Usage: scripts/dependency-audit.sh [OPTIONS]
+
+Automated dependency auditing and policy enforcement for SorobanAnchor.
+
+Options:
+  --quick      Skip the security vulnerability scan
+  --ci         CI mode: fail on any policy violation
+  --report     Write a machine-readable JSON report (dependency-audit-report.json)
+  -h, --help   Show this help message and exit
+
+Environment variables:
+  AUDIT_MAX_DEPS          Warn if transitive dep count exceeds this (default: 300)
+  AUDIT_DENIED_LICENSES   Space-separated denied SPDX license IDs
+                          (default: GPL AGPL SSPL BUSL)
+
+Exit codes:
+  0  No policy violations
+  1  One or more violations found (or invalid arguments)
+EOF
+}
+
 for arg in "$@"; do
     case "$arg" in
-        --quick)  QUICK=true ;;
-        --ci)     CI_MODE=true ;;
-        --report) REPORT=true ;;
-        *)        echo "Unknown argument: $arg" >&2; exit 1 ;;
+        -h|--help) usage; exit 0 ;;
+        --quick)   QUICK=true ;;
+        --ci)      CI_MODE=true ;;
+        --report)  REPORT=true ;;
+        *)         echo "Unknown argument: $arg" >&2; usage >&2; exit 1 ;;
     esac
 done
 

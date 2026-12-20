@@ -13,9 +13,36 @@
 
 set -euo pipefail
 
+usage() {
+    cat <<'EOF'
+Usage: ./scripts/test-feature-gates.sh [OPTIONS]
+
+Run the feature gate compile matrix for SorobanAnchor.
+
+Options:
+  --check-only   Run cargo check steps only; skip the feature gate tests
+  -h, --help     Show this help message and exit
+
+Exit codes:
+  0  All feature gate checks passed (or help was requested)
+  1  One or more feature gate checks failed
+
+Requirements: cargo, rustup with wasm32-unknown-unknown target installed.
+Install the WASM target: rustup target add wasm32-unknown-unknown
+EOF
+}
+
 CHECK_ONLY=false
 for arg in "$@"; do
-    [[ "$arg" == "--check-only" ]] && CHECK_ONLY=true
+    case "$arg" in
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        --check-only)
+            CHECK_ONLY=true
+            ;;
+    esac
 done
 
 RED='\033[0;31m'

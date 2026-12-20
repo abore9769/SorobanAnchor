@@ -11,8 +11,9 @@ SOURCE_DATE_EPOCH ?= 1717200000
         integration-test-pipeline \
         stress-test \
         bench bench-save bench-compare \
-        release release-validate \
-        clean-dist reproducible-wasm verify-reproducible
+        release release-validate release-validate-offline \
+        clean-dist reproducible-wasm verify-reproducible \
+        script-help-check
 
 # ── Core build targets ────────────────────────────────────────────────────────
 
@@ -123,6 +124,14 @@ release-sign-dry-run:
 ## Validate the release bundle produced by `make release`.
 release-validate:
 	@bash scripts/validate_bundle.sh $(DIST_DIR)/anchorkit-$(VERSION).tar.gz
+
+## Validate the release bundle without any network access (offline mode).
+release-validate-offline:
+	@bash scripts/validate_all.sh --offline
+
+## Verify that major scripts expose consistent help/usage output.
+script-help-check:
+	@bash scripts/verify_script_help.sh
 
 ## Verify artifact checksums for the current release bundle.
 verify-checksums:

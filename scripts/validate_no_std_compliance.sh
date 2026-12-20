@@ -12,12 +12,16 @@
 #   - Portability of core modules
 #
 # Usage:
-#   ./scripts/validate_no_std_compliance.sh [--help|--verbose|--fix]
+#   ./scripts/validate_no_std_compliance.sh [-h|--help|--verbose|--fix]
 #
 # Options:
-#   --help      Show this help message
+#   -h, --help  Show this help message and exit
 #   --verbose   Print detailed analysis
 #   --fix       Attempt to auto-fix identified issues
+#
+# Exit codes:
+#   0  Compliance verified (or help displayed)
+#   1  Compliance audit failed or invalid option
 
 set -euo pipefail
 
@@ -281,21 +285,35 @@ check_portability_markers() {
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
+# Help
+# ─────────────────────────────────────────────────────────────────────────────
+
+show_help() {
+    cat <<EOF
+No-std Compliance Validator
+
+Usage: $0 [-h|--help|--verbose|--fix]
+
+Options:
+  -h, --help  Show this help message and exit
+  --verbose   Print detailed analysis
+  --fix       Attempt to auto-fix issues
+
+Exit codes:
+  0  Compliance verified (or help displayed)
+  1  Compliance audit failed or invalid option
+EOF
+}
+
+# ─────────────────────────────────────────────────────────────────────────────
 # Main
 # ─────────────────────────────────────────────────────────────────────────────
 
 main() {
     while [[ $# -gt 0 ]]; do
         case "$1" in
-            --help)
-                echo "No-std Compliance Validator"
-                echo ""
-                echo "Usage: $0 [--help|--verbose|--fix]"
-                echo ""
-                echo "Options:"
-                echo "  --help      Show this help message"
-                echo "  --verbose   Print detailed analysis"
-                echo "  --fix       Attempt to auto-fix issues"
+            -h|--help)
+                show_help
                 exit 0
                 ;;
             --verbose)

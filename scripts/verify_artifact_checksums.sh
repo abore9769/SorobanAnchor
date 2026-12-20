@@ -36,12 +36,38 @@ fail()    { echo -e "  ${RED}✗${NC}  $*"; FAILURES=$((FAILURES + 1)); }
 warn()    { echo -e "  ${YELLOW}⚠${NC}  $*"; }
 section() { echo -e "\n${BOLD}${CYAN}$*${NC}"; }
 
+# ── Usage / help ───────────────────────────────────────────────────────────────
+usage() {
+    cat <<'EOF'
+verify_artifact_checksums.sh — Verify release artifact checksums.
+
+Usage:
+  ./scripts/verify_artifact_checksums.sh [OPTIONS] [VERSION]
+
+Options:
+  -h, --help     Show this help message and exit
+      --generate Generate checksum files for the current build instead of verifying
+
+Arguments:
+  VERSION        Release version to check (default: auto-detected from Cargo.toml)
+
+Modes:
+  verify (default)  Verify the release tarball and per-artifact checksums under dist/
+  --generate        Recompute and write CHECKSUMS.sha256 and the tarball .sha256 file
+
+Exit codes:
+  0  All checks passed (or checksums generated)
+  1  One or more checks failed, or invalid arguments
+EOF
+}
+
 # ── Argument parsing ───────────────────────────────────────────────────────────
 GENERATE=false
 VERSION=""
 
 for arg in "$@"; do
     case "$arg" in
+        -h|--help)  usage; exit 0 ;;
         --generate) GENERATE=true ;;
         --*)        echo "Unknown flag: $arg" >&2; exit 1 ;;
         *)          VERSION="$arg" ;;

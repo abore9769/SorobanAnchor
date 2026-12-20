@@ -4,6 +4,32 @@
 
 set -e
 
+usage() {
+    cat <<'EOF'
+Usage: scripts/pre-commit-hook.sh [OPTIONS]
+
+Run AnchorKit pre-commit checks: formatting, clippy lints, tests, and
+documentation lint (when markdown files are staged).
+
+Options:
+  -h, --help    Show this help message and exit
+
+Exit codes:
+  0  All pre-commit checks passed (or help was requested)
+  1  One or more checks failed
+
+Install as a git hook with:
+  cp scripts/pre-commit-hook.sh .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit
+EOF
+}
+
+case "${1:-}" in
+    -h|--help)
+        usage
+        exit 0
+        ;;
+esac
+
 echo "🔍 Running pre-commit checks..."
 
 # Check formatting

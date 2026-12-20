@@ -4,6 +4,37 @@
 
 set -e
 
+usage() {
+    cat <<'EOF'
+Usage: ci_preflight_check.sh [--help]
+
+Repository sanity check script for SorobanAnchor.
+Verifies the core Rust contract and library layout are intact, and that
+major scripts expose consistent --help output.
+
+Options:
+  -h, --help    Show this help message and exit
+
+Exit codes:
+  0  All checks passed
+  1  One or more checks failed
+EOF
+}
+
+case "${1:-}" in
+    -h|--help)
+        usage
+        exit 0
+        ;;
+    "")
+        ;;
+    *)
+        echo "Unknown option: $1" >&2
+        usage >&2
+        exit 2
+        ;;
+esac
+
 echo "SorobanAnchor repository sanity check"
 echo ""
 
@@ -87,7 +118,31 @@ fi
 
 echo ""
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-echo "6. SUMMARY"
+echo "6. SCRIPT HELP TEXT"
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+
+for script in ci_preflight_check.sh verify_reproducible_build.sh; do
+    script_path="$SCRIPT_DIR/$script"
+    if [ ! -f "$script_path" ]; then
+        check_fail "$script missing (cannot verify --help)"
+        continue
+    fi
+
+    help_output=""
+    if help_output=$(bash "$script_path" --help 2>&1); then
+        if [ -n "$(printf '%s' "$help_output" | tr -d '[:space:]')" ]; then
+            check_pass "$script --help exits 0 with usage output"
+        else
+            check_fail "$script --help produced empty usage output"
+        fi
+    else
+        check_fail "$script --help exited non-zero"
+    fi
+done
+
+echo ""
+echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+echo "7. SUMMARY"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo ""
 

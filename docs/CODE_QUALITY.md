@@ -154,8 +154,25 @@ GitHub Actions automatically runs code quality checks on every push and pull req
 3. **Tests** — `cargo test --all-features`
 4. **WASM build** — `cargo build --target wasm32-unknown-unknown`
 5. **Documentation lint** — markdownlint + broken link + heading checks
+6. **Script help text** — `scripts/verify-script-help.sh` confirms every major script
+   exposes consistent `--help`/usage output
 
 All checks must pass before merging to `main`.
+
+### Script help text verification
+
+Major scripts must expose consistent help and usage output so automation and humans see
+the same interface. The `scripts/verify-script-help.sh` check runs each script with
+`--help` and verifies that it exits successfully and prints a usage line.
+
+Run it locally with:
+
+```bash
+bash scripts/verify-script-help.sh
+```
+
+When adding a new script, include a `--help` handler that prints usage and exits with
+code `0`, then add the script to the list checked by `verify-script-help.sh`.
 
 ## Pre-commit Hooks
 

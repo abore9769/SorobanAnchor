@@ -28,8 +28,47 @@
 
 set -euo pipefail
 
+usage() {
+  cat <<EOF
+Usage: $0 <path-to-tarball>
+
+Verify the integrity and authenticity of a SorobanAnchor release bundle.
+
+Arguments:
+  <path-to-tarball>   Path to anchorkit-<VERSION>.tar.gz
+
+Expected files alongside the tarball:
+  <tarball>.sha256       SHA-256 checksum file
+  <tarball>.sha256.sig   GPG detached signature of the checksum file
+  <tarball>.sig          GPG detached signature of the tarball
+  OR (minisign backend):
+  <tarball>.minisig      minisign signature
+
+Environment variables:
+  ANCHORKIT_SIGNING_BACKEND   gpg | minisign  (default: gpg)
+  ANCHORKIT_GPG_SIGNER        GPG fingerprint or email expected on the sig.
+                              When set, verifies signer identity.
+  ANCHORKIT_MINISIGN_PUBKEY   Path to the minisign public key file
+                              (default: anchorkit-release.pub alongside tarball)
+
+Exit codes:
+  0  All checks passed — tarball is intact and authentic.
+  1  One or more checks failed.
+EOF
+}
+
+for arg in "$@"; do
+  case "${arg}" in
+    -h|--help)
+      usage
+      exit 0
+      ;;
+  esac
+done
+
 if [[ $# -lt 1 ]]; then
   echo "Usage: $0 <path-to-tarball>"
+  echo "Try '$0 --help' for more information."
   exit 1
 fi
 

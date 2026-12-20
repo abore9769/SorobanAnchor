@@ -61,6 +61,18 @@ cargo audit
 
 ---
 
+## Offline validation
+
+Release reviewers who need to validate local files and artifacts without network access can run the validation suite in offline mode:
+
+```bash
+./scripts/validate_all.sh --offline
+```
+
+In offline mode, checks that would otherwise reach the network (for example dependency downloads or remote audits) are skipped or run against local caches only. The script reports which checks were skipped and exits non-zero if any local check fails. Without `--offline`, the script behaves exactly as before.
+
+---
+
 ## After the checklist passes
 
 1. Tag the release:
@@ -89,6 +101,18 @@ cargo audit
    ```
 
    The script reports both the raw and optimized WASM sizes when `wasm-opt` is available. If absent, only the raw size is shown. All release artifact checksums and validations still pass without `wasm-opt`.
+
+   **Artifact size reporting:** After packaging, the script prints the total size of the release bundle and the size of each artifact. If the bundle exceeds the expected limit, packaging fails with a clear error message and a non-zero exit code. The limit defaults to a built-in value and can be overridden with the `--max-size <bytes>` flag or the `MAX_RELEASE_SIZE` environment variable:
+
+   ```bash
+   # Override the limit for a single run
+   ./scripts/package_release.sh --max-size 5242880
+
+   # Or via environment variable
+   MAX_RELEASE_SIZE=5242880 ./scripts/package_release.sh
+   ```
+
+   The size check runs against the local `dist/` directory only and requires no network access.
 
 3. Sign and verify artifacts:
 

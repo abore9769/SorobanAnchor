@@ -646,5 +646,228 @@ class TestValidateWasmBuildScript:
             "Script should not error when SOURCE_DATE_EPOCH is unset (it's optional)"
 
 
+MAJOR_SCRIPTS = [
+    "validate_all.sh",
+    "pre_deploy_validate.sh",
+    "validate-docs.sh",
+    "validate_wasm_build.sh",
+    "package_release.sh",
+    "verify_reproducible_build.sh",
+]
+
+
+def _run_script(script_name: str, args: list[str], env: dict | None = None,
+                timeout: int = 30) -> subprocess.CompletedProcess:
+    """Run a repository script with bash and capture its output."""
+    script_path = SCRIPT_DIR / script_name
+    if not script_path.exists():
+        pytest.skip(f"{script_name} not found")
+
+    run_env = os.environ.copy()
+    if env:
+        run_env.update(env)
+
+    return subprocess.run(
+        ["bash", str(script_path), *args],
+        env=run_env,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
+
+
+class TestScriptHelpText:
+    """Every major script exposes consistent --help usage output."""
+
+    @pytest.mark.parametrize("script_name", MAJOR_SCRIPTS)
+    def test_help_exits_zero_with_usage_text(self, script_name):
+        """--help returns exit 0 and prints non-empty usage text."""
+        result = _run_script(script_name, ["--help"], timeout=15)
+
+        assert result.returncode == 0, (
+            f"{script_name} --help should exit 0. "
+            f"stdout: {result.stdout} stderr: {result.stderr}"
+        )
+        combined = (result.stdout + result.stderr).strip()
+        assert combined, f"{script_name} --help should print usage text"
+        assert "usage" in combined.lower(), (
+            f"{script_name} --help output should mention usage. Got: {combined}"
+        )
+
+
+class TestPackageReleaseSizeReporting:
+    """Tests for artifact size reporting in package_release.sh."""
+
+    def _make_artifact(self, directory: Path, size_bytes: int) -> Path:
+        """Create a synthetic artifact of the requested size."""
+        artifact = directory / "synthetic-artifact.bin"
+        artifact.write_bytes(b"\0" * size_bytes)
+        return artifact
+
+    def test_reports_size_within_limit(self):
+        """Size reporting succeeds when the artifact is under the limit."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            work_dir = Path(tmpdir)
+            artifact = self._make_artifact(work_dir, 1024)
+
+            result = _run_script(
+                "package_release.sh",
+                ["--size-report", str(artifact), "--max-size", "1048576"],
+                timeout=30,
+            )
+
+            assert result.returncode == 0, (
+                "Size report should succeed within limit. "
+                f"stdout: {result.stdout} stderr: {result.stderr}"
+            )
+            combined = (result.stdout + result.stderr).lower()
+            assert "size" in combined, "Output should report artifact size"
+
+    def test_fails_when_artifact_exceeds_limit(self):
+        """Size reporting fails clearly when the artifact exceeds the limit."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            work_dir = Path(tmpdir)
+            artifact = self._make_artifact(work_dir, 4096)
+
+            result = _run_script(
+                "package_release.sh",
+                ["--size-report", str(artifact), "--max-size", "1024"],
+                timeout=30,
+            )
+
+            assert result.returncode != 0, (
+                "Size report should fail when artifact exceeds limit. "
+                f"stdout: {result.stdout} stderr: {result.stderr}"
+            )
+            combined = (result.stdout + result.stderr).lower()
+            assert "exceed" in combined or "limit" in combined, (
+                f"Failure output should explain the size limit. Got: {combined}"
+            )
+
+
+class TestReproducibleBuildMetadataReport:
+    """Tests for the metadata report emitted by verify_reproducible_build.sh."""
+
+    def test_emits_metadata_report_fields(self):
+        """Metadata report includes toolchain, target, feature flags and output hash."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            work_dir = Path(tmpdir)
+            artifact = work_dir / "synthetic-output.bin"
+            artifact.write_bytes(b"synthetic-build-output")
+
+            result = _run_script(
+                "verify_reproducible_build.sh",
+                [
+                    "--metadata-report",
+                    str(artifact),
+                    "--target", "wasm32-unknown-unknown",
+                    "--features", "synthetic-feature",
+                ],
+                timeout=30,
+            )
+
+            assert result.returncode == 0, (
+                "Metadata report should succeed with synthetic inputs. "
+                f"stdout: {result.stdout} stderr: {result.stderr}"
+            )
+            combined = (result.stdout + result.stderr).lower()
+            for field in ("toolchain", "target", "feature", "hash"):
+                assert field in combined, (
+                    f"Metadata report should include '{field}'. Got: {combined}"
+                )
+
+
+class TestValidateAllOfflineMode:
+    """Tests for the offline-only mode of validate_all.sh."""
+
+    def _write_valid_config(self, configs_dir: Path) -> Path:
+        valid_config = {
+            "contract": {
+                "name": "test-anchor",
+                "version": "1.0.0",
+                "network": "stellar-testnet",
+                "admin_address": "GBBD6A7KNZF5WNWQEPZP5DYJD2AYUTLXRB6VXJ4RCX4RTNPPQVNF3GQ",
+            },
+            "attestors": {
+                "registry": [
+                    {
+                        "name": "kyc-issuer",
+                        "address": "GBBD6A7KNZF5WNWQEPZP5DYJD2AYUTLXRB6VXJ4RCX4RTNPPQVNF3GQ",
+                        "role": "kyc-issuer",
+                        "enabled": True,
+                    }
+                ]
+            },
+        }
+        return create_temp_config(valid_config, "valid.json", configs_dir)
+
+    def test_offline_mode_validates_local_files(self):
+        """--offline validates local configs without network access."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            configs_dir = Path(tmpdir) / "configs"
+            configs_dir.mkdir()
+            self._write_valid_config(configs_dir)
+
+            result = _run_script(
+                "validate_all.sh",
+                ["--offline"],
+                env={"CONFIGS_DIR": str(configs_dir), "SCHEMA_FILE": str(SCHEMA_FILE)},
+                timeout=60,
+            )
+
+            assert result.returncode == 0, (
+                "Offline validation should pass on valid local configs. "
+                f"stdout: {result.stdout} stderr: {result.stderr}"
+            )
+            combined = (result.stdout + result.stderr).lower()
+            assert "offline" in combined, "Output should indicate offline mode"
+
+    def test_offline_mode_fails_on_invalid_local_file(self):
+        """--offline still fails on invalid local configs."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            configs_dir = Path(tmpdir) / "configs"
+            configs_dir.mkdir()
+            invalid_config = {
+                "contract": {
+                    "name": "test-anchor",
+                    "version": "1.0.0",
+                    "network": "invalid-network",
+                },
+                "attestors": {"registry": []},
+            }
+            create_temp_config(invalid_config, "invalid.json", configs_dir)
+
+            result = _run_script(
+                "validate_all.sh",
+                ["--offline"],
+                env={"CONFIGS_DIR": str(configs_dir), "SCHEMA_FILE": str(SCHEMA_FILE)},
+                timeout=60,
+            )
+
+            assert result.returncode != 0, (
+                "Offline validation should fail on invalid local configs. "
+                f"stdout: {result.stdout} stderr: {result.stderr}"
+            )
+
+    def test_default_mode_preserved(self):
+        """Default (non-offline) invocation still validates local configs."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            configs_dir = Path(tmpdir) / "configs"
+            configs_dir.mkdir()
+            self._write_valid_config(configs_dir)
+
+            result = _run_script(
+                "validate_all.sh",
+                [],
+                env={"CONFIGS_DIR": str(configs_dir), "SCHEMA_FILE": str(SCHEMA_FILE)},
+                timeout=60,
+            )
+
+            assert result.returncode == 0, (
+                "Default validation should pass on valid local configs. "
+                f"stdout: {result.stdout} stderr: {result.stderr}"
+            )
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

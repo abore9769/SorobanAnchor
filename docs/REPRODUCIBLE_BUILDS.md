@@ -162,6 +162,53 @@ Build B: a3f8c12d...
 ✅ PASS: Both builds produce identical WASM (sha256: a3f8c12d...)
 ```
 
+### Metadata report
+
+After the comparison, the script prints a short metadata report describing the
+environment that produced the artifacts. It is written to stdout so it can be
+captured in CI logs or redirected to a file:
+
+```bash
+./scripts/verify_reproducible_build.sh | tee reproducible-build-report.txt
+```
+
+The report contains the following fields:
+
+| Field | Example | Meaning |
+|-------|---------|---------|
+| `rustc` | `rustc 1.80.0 (051478957 2024-07-21)` | Active Rust compiler version |
+| `cargo` | `cargo 1.80.0 (051478957 2024-07-21)` | Active Cargo version |
+| `rustup target` | `wasm32-unknown-unknown` | Rust target triple used for the build |
+| `features` | `wasm` (`--no-default-features`) | Feature flags passed to `cargo build` |
+| `SOURCE_DATE_EPOCH` | `1717200000` | Timestamp pinned for the build |
+| `output hash` | `a3f8c12d...` | SHA-256 of the pre-optimization WASM artifact |
+
+Example report:
+
+```
+=== Reproducible Build Metadata ===
+rustc:              rustc 1.80.0 (051478957 2024-07-21)
+cargo:              cargo 1.80.0 (051478957 2024-07-21)
+target:             wasm32-unknown-unknown
+features:           wasm (--no-default-features)
+SOURCE_DATE_EPOCH:  1717200000
+output hash:        a3f8c12d...
+```
+
+#### Reading the report in CI
+
+- The report is informational and does not change the script's exit code; the
+  pass/fail verdict is still driven by the hash comparison above.
+- Attach the report to the build log or upload it as a CI artifact so a
+  published binary can be traced back to the exact toolchain and flags that
+  produced it.
+- When two builds disagree, compare the `rustc`, `cargo`, `target`, and
+  `features` lines first — a mismatch there explains the hash difference
+  without further investigation (see the troubleshooting steps below).
+- The `output hash` line is the value to quote when pinning a binary on-chain
+  or when filing a reproducibility report with maintainers.
+=======
+
 ### Manual comparison
 
 ```bash

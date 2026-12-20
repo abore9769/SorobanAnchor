@@ -8,12 +8,16 @@
 # feature separation and environment abstraction.
 #
 # Usage:
-#   ./scripts/test_build_matrix.sh [--help|--verbose|--clean]
+#   ./scripts/test_build_matrix.sh [-h|--help] [--verbose] [--clean]
 #
 # Options:
-#   --help      Show this help message
+#   -h, --help  Show this help message and exit
 #   --verbose   Print detailed build output (not just errors)
 #   --clean     Run `cargo clean` before tests
+#
+# Exit codes:
+#   0  All build matrix tests passed (or help was requested)
+#   1  One or more build matrix tests failed, or invalid option
 #
 
 set -euo pipefail
@@ -54,6 +58,23 @@ print_error() {
 
 print_info() {
     echo -e "${BLUE}ℹ $1${NC}"
+}
+
+print_usage() {
+    cat <<EOF
+SorobanAnchor Build Matrix Test
+
+Usage: $0 [-h|--help] [--verbose] [--clean]
+
+Options:
+  -h, --help  Show this help message and exit
+  --verbose   Print full build output
+  --clean     Run cargo clean before tests
+
+Exit codes:
+  0  All build matrix tests passed (or help was requested)
+  1  One or more build matrix tests failed, or invalid option
+EOF
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -201,15 +222,8 @@ main() {
     # Parse arguments
     while [[ $# -gt 0 ]]; do
         case "$1" in
-            --help)
-                echo "SorobanAnchor Build Matrix Test"
-                echo ""
-                echo "Usage: $0 [--help|--verbose|--clean]"
-                echo ""
-                echo "Options:"
-                echo "  --help      Show this help message"
-                echo "  --verbose   Print full build output"
-                echo "  --clean     Run cargo clean before tests"
+            -h|--help)
+                print_usage
                 exit 0
                 ;;
             --verbose)
@@ -221,7 +235,9 @@ main() {
                 shift
                 ;;
             *)
-                echo "Unknown option: $1"
+                echo "Unknown option: $1" >&2
+                echo "" >&2
+                print_usage >&2
                 exit 1
                 ;;
         esac

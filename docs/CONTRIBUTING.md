@@ -170,6 +170,31 @@ No other script has a Windows equivalent, including the scripts in
 - If you use a Bash 4 or GNU-only feature, add a fallback (such as the
   `sha256sum`/`shasum` check above) or add the script to the table above.
 - If the script has a `.ps1` or `.bat` equivalent, update both in the same PR.
+- Give the script a `--help` flag that prints usage and exits 0 (see
+  [Script help text](#script-help-text)).
+
+### Script help text
+
+Major scripts expose a consistent `--help` interface so automation and humans
+see the same usage output. The convention is:
+
+- `--help` (and `-h`) prints a usage block to stdout and exits with status 0.
+- The usage block names the script, summarizes what it does, and lists its
+  options and arguments.
+- Unknown options print the usage block to stderr and exit non-zero.
+- Help output must not require network access, credentials, or a built binary.
+
+CI verifies this in the "Script Help Text" job in
+`.github/workflows/code-quality.yml`, which runs:
+
+```bash
+bash scripts/verify_script_help.sh
+```
+
+The check runs `--help` on each major script and fails if the command exits
+non-zero, prints nothing, or omits the usage line. When you add a major script,
+add it to the list in `scripts/verify_script_help.sh` so CI covers it.
+=======
 
 Related guides: [BUILD_TARGETS.md](BUILD_TARGETS.md) (quality-check scripts per
 platform), [CODE_QUALITY.md](CODE_QUALITY.md) (pre-commit hooks),
