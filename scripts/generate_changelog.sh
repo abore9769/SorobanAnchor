@@ -41,8 +41,42 @@ fi
 
 echo "Generating changelog for $TAG..."
 
+# Validate generated changelog content for duplicate section headings or commit entries.
+# Usage: check_changelog_duplicates <file>
+check_changelog_duplicates() {
+  local file="$1"
+  local dup_headings dup_commits status=0
+
+  dup_headings=$(grep -E '^#{2,3} ' "$file" | sort | uniq -d || true)
+  dup_commits=$(grep -E '^[-*] ([0-9a-f]{7,40} )?[^ ]' "$file" | sort | uniq -d || true)
+
+  if [[ -n "$dup_headings" ]]; then
+    echo "ERROR: Duplicate section headings found in generated changelog:" >&2
+    echo "$dup_headings" | sed 's/^/  /' >&2
+    status=1
+  fi
+
+  if [[ -n "$dup_commits" ]]; then
+    echo "ERROR: Duplicate commit entries found in generated changelog:" >&2
+    echo "$dup_commits" | sed 's/^/  /' >&2
+    status=1
+  fi
+
+  return $status
+}
+
+TMP_OUT="$(mktemp)"
+trap 'rm -f "$TMP_OUT"' EXIT
+
+git -C "$ROOT" cliff --unreleased --tag "$TAG" >"$TMP_OUT"
+
+if ! check_changelog_duplicates "$TMP_OUT"; then
+  echo "ERROR: Changelog validation failed; aborting." >&2
+  exit 1
+fi
+
 if $DRY_RUN; then
-  git -C "$ROOT" cliff --unreleased --tag "$TAG"
+  cat "$TMP_OUT"
   exit 0
 fi
 
@@ -50,6 +84,6 @@ if $PREPEND; then
   git -C "$ROOT" cliff --unreleased --tag "$TAG" --prepend "$ROOT/CHANGELOG.md"
   echo "Changelog prepended to CHANGELOG.md"
 else
-  git -C "$ROOT" cliff --unreleased --tag "$TAG" --output "$ROOT/CHANGELOG.md"
+  cp "$TMP_OUT" "$ROOT/CHANGELOG.md"
   echo "CHANGELOG.md written."
 fi

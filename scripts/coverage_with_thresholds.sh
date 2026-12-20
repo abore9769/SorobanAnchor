@@ -10,9 +10,17 @@
 #   --report-delta        Print per-module coverage deltas vs. the baseline.
 #   --output-dir <dir>    Directory to write HTML and JSON reports (default: coverage/).
 #
+# Environment:
+#   COVERAGE_MAX_AGE_SECONDS  Maximum allowed age (in seconds) of the coverage
+#                             JSON report before it is treated as stale
+#                             (default: 3600).  Set to 0 to disable the check.
+#   COVERAGE_ALLOW_STALE      Set to 1 to accept a stale coverage report anyway
+#                             (e.g. when intentionally reusing an artifact).
+#
 # Exit codes:
 #   0  All thresholds met.
-#   1  One or more thresholds violated, or unexpected error.
+#   1  One or more thresholds violated, stale/missing report, or unexpected error.
+=======
 #
 # Coverage thresholds (aligned with docs/coverage-metrics.md):
 #   contract.rs                      >= 85 %
@@ -53,6 +61,8 @@ set -euo pipefail
 OUTPUT_DIR="coverage"
 BASELINE_FILE=""
 REPORT_DELTA=false
+COVERAGE_MAX_AGE_SECONDS="${COVERAGE_MAX_AGE_SECONDS:-3600}"
+COVERAGE_ALLOW_STALE="${COVERAGE_ALLOW_STALE:-0}"
 
 # ── Parse arguments ───────────────────────────────────────────────────────────
 while [[ $# -gt 0 ]]; do
@@ -101,6 +111,37 @@ JSON_REPORT="$OUTPUT_DIR/tarpaulin-report.json"
 if [[ ! -f "$JSON_REPORT" ]]; then
   echo "[coverage] ERROR: expected JSON report at $JSON_REPORT — check tarpaulin output."
   exit 1
+fi
+
+# ── Report age validation ─────────────────────────────────────────────────────
+# Stale coverage artifacts must not be treated as evidence for a new change.
+# Uses portable stat/date logic (GNU stat -c, then BSD stat -f, then date -r).
+report_mtime() {
+  local file="$1" mtime=""
+  mtime=$(stat -c %Y "$file" 2>/dev/null) \
+    || mtime=$(stat -f %m "$file" 2>/dev/null) \
+    || mtime=$(date -r "$file" +%s 2>/dev/null) \
+    || mtime=""
+  echo "$mtime"
+}
+
+if [[ "$COVERAGE_MAX_AGE_SECONDS" =~ ^[0-9]+$ ]] && (( COVERAGE_MAX_AGE_SECONDS > 0 )); then
+  mtime=$(report_mtime "$JSON_REPORT")
+  if [[ -z "$mtime" ]]; then
+    echo "[coverage] WARNING: unable to determine age of $JSON_REPORT; skipping age validation."
+  else
+    now=$(date +%s)
+    age=$(( now - mtime ))
+    if (( age > COVERAGE_MAX_AGE_SECONDS )); then
+      if [[ "$COVERAGE_ALLOW_STALE" == "1" ]]; then
+        echo "[coverage] WARNING: $JSON_REPORT is ${age}s old (limit: ${COVERAGE_MAX_AGE_SECONDS}s) — accepted via COVERAGE_ALLOW_STALE=1."
+      else
+        echo "[coverage] ERROR: coverage report $JSON_REPORT is stale: age ${age}s exceeds limit ${COVERAGE_MAX_AGE_SECONDS}s."
+        echo "           Re-run coverage, or set COVERAGE_ALLOW_STALE=1 to reuse this artifact intentionally."
+        exit 1
+      fi
+    fi
+  fi
 fi
 
 echo ""

@@ -100,7 +100,76 @@ SHA, enabling:
 For which results to trust and which runs you can compare, see the
 [Interpretation Guide](#interpretation-guide).
 
+## Regression Thresholds
+
+This section defines how CI and reviewers decide whether a benchmark change is
+a meaningful regression or environmental variance. The thresholds below are
+**reviewer guidance for local comparisons**; CI itself never fails on a
+benchmark result (see [CI Integration](#ci-integration)).
+
+### Baseline comparison method
+
+Always compare against a saved baseline, never against the
+[Performance Baselines](#performance-baselines) table:
+
+```bash
+# 1. Save a baseline on the unmodified tree
+make bench-save BASELINE=before
+
+# 2. Apply the change, then compare against it
+make bench-compare BASELINE=before
+# or: ./scripts/run_benchmarks.sh --compare before
+```
+
+The comparison script exits non-zero when Criterion prints
+`Performance has regressed`. That exit code is a signal to investigate, not a
+verdict — apply the thresholds below before calling it a regression.
+
+### Thresholds
+
+A change is a **meaningful regression** only when it exceeds the threshold
+below **and** reproduces on a rerun. The thresholds are relative to the saved
+baseline's estimate and are measured beyond the run-to-run spread.
+
+| Metric | Meaningful regression when | Notes |
+| --- | --- | --- |
+| Latency (`time` estimate) | Increase of **> 5 %** and **> 2 × run-to-run spread** | For sub-100 ns IDs, also require an absolute increase of **> 5 ns**; a few percent there is a fraction of a nanosecond. |
+| Throughput (`thrpt` estimate) | Drop of **> 10 %** and **> 2 × run-to-run spread** | Only compare `thrpt` for the same benchmark ID; see the caveats in [Signal and noise by benchmark](#signal-and-noise-by-benchmark). |
+| Growth rate across sizes | Change in the ratio between two sizes (e.g. `50` vs `10`) of **> 10 %** | For scan/loop groups this matters more than a flat shift. |
+| Absolute limits | Any result outside the [Performance Baselines](#performance-baselines) range by **> 2 ×** | Reference only; use to spot a gross change, not to gate merges. |
+
+A change **within** these thresholds is treated as noise, even if Criterion
+prints `Performance has regressed` (Criterion's default ±1 % noise threshold is
+tighter than the guidance here).
+
+### Sample counts and run-to-run variance
+
+- Criterion's default of **100 samples** per benchmark ID is the minimum for a
+  comparison. Do not lower it for a regression check.
+- Establish the run-to-run spread by running the **unchanged** tree twice
+  against the same baseline. The difference between those two runs is your
+  noise floor; the `2 × run-to-run spread` clause above refers to it.
+- CI hardware (`ubuntu-latest` runners) routinely shows **10–20 % swings**
+  between runs with no code change. Results from two different CI runs are not
+  comparable; use the artifacts for trends over many runs only.
+- A high outlier count (`Found N outliers among 100 measurements`) usually
+  means the machine was busy. Rerun before reading `change`.
+
+### Results near the threshold
+
+When a result lands close to a threshold (within roughly half of it, or when
+the confidence interval straddles the threshold):
+
+1. **Rerun the comparison** at least twice on a quiet machine.
+2. Treat the change as a regression only if it **reproduces** in the same
+   direction each time.
+3. If it reproduces, check the cause: if neither `benches/load_benchmarks.rs`,
+   the toolchain, nor dependencies changed, it is noise.
+4. Record the reruns and the `change` lines in the pull request (see
+   [Reporting results in a pull request](#reporting-results-in-a-pull-request)).
+
 ## Interpretation Guide
+=======
 
 Read this section before you act on a benchmark result or quote one in a pull
 request.
