@@ -37,6 +37,9 @@ export interface TransactionTimelineProps {
   onRetry?: () => void;
   onClose?: () => void;
   className?: string;
+  /** Renders compact separators between timeline entries for dense layouts.
+   *  Touch target sizes and accessibility behavior are unchanged. */
+  compactSeparators?: boolean;
 }
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -177,7 +180,7 @@ function ProgressBar({
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export function TransactionTimeline({
-  type, amount, asset, id, events, currentStatus, statusUpdates, onRetry, onClose,
+  type, amount, asset, id, events, currentStatus, statusUpdates, onRetry, onClose, compactSeparators = false,
 }: TransactionTimelineProps) {
   // Apply incoming TransactionStatusUpdate events to local state
   const [liveStatus, setLiveStatus] = useState<TxStatus>(currentStatus);
@@ -317,7 +320,7 @@ export function TransactionTimeline({
             const ts = step.event?.timestamp ? formatTs(step.event.timestamp) : null;
 
             return (
-              <div key={step.status} style={{ display: "flex", gap: 16, position: "relative", paddingBottom: isLast ? 0 : 32 }}>
+              <div key={step.status} style={{ display: "flex", gap: 16, position: "relative", paddingBottom: isLast ? 0 : compactSeparators ? 16 : 32 }}>
                 {/* Connector line */}
                 {!isLast && (
                   <ProgressBar
@@ -325,6 +328,17 @@ export function TransactionTimeline({
                     to={nextMeta!.color}
                     active={step.isActive}
                     done={step.isDone && !step.isActive}
+                  />
+                )}
+                {/* Compact separator between entries */}
+                {!isLast && compactSeparators && (
+                  <div
+                    aria-hidden="true"
+                    data-testid={`txs-compact-separator-${step.status}`}
+                    style={{
+                      position: "absolute", left: 56, right: 0, bottom: 8,
+                      height: 1, background: "#e2e8f0", borderRadius: 1,
+                    }}
                   />
                 )}
 
@@ -399,6 +413,16 @@ export function TransactionTimeline({
           {/* Failed node — appended after the last completed step */}
           {failed && (
             <div style={{ display: "flex", gap: 16, position: "relative" }}>
+              {compactSeparators && (
+                <div
+                  aria-hidden="true"
+                  data-testid="txs-compact-separator-failed"
+                  style={{
+                    position: "absolute", left: 56, right: 0, top: -8,
+                    height: 1, background: "#fecaca", borderRadius: 1,
+                  }}
+                />
+              )}
               <div style={{ position: "relative", width: 40, height: 40, flexShrink: 0 }}>
                 <div style={{
                   width: 40, height: 40, borderRadius: "50%",
@@ -718,6 +742,7 @@ function TransactionTimelineDemoInner() {
   ]}
   onRetry={() => {}}
   onClose={() => {}}
+  compactSeparators
 />`}</pre>
             </div>
           </div>
@@ -738,6 +763,7 @@ function TransactionTimelineDemoInner() {
               events={displayEvents}
               onRetry={() => alert("Retry triggered")}
               onClose={() => alert("Close triggered")}
+              compactSeparators={activeScenario === 3}
             />
           </div>
         </div>

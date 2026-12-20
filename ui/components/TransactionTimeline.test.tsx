@@ -108,4 +108,25 @@ describe('TransactionTimeline', () => {
     render(<TransactionTimeline {...baseProps} currentStatus="completed" />);
     expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
   });
+
+  test('renders separators in compact mode while keeping controls operable', async () => {
+    const events: TxEvent[] = [
+      { status: 'initiated' as TxStatus, timestamp: '2024-01-15T10:30:00Z' },
+      { status: 'pending' as TxStatus, timestamp: '2024-01-15T10:31:00Z' },
+    ];
+    const { container } = render(
+      <TransactionTimeline {...baseProps} compact events={events} currentStatus="failed" />
+    );
+    expect(container.querySelectorAll('[data-timeline-separator]').length).toBeGreaterThan(0);
+
+    const retryButton = screen.getByRole('button', { name: /retry/i });
+    expect(retryButton).toBeInTheDocument();
+    await user.click(retryButton);
+    expect(baseProps.onRetry).toHaveBeenCalled();
+
+    const closeButton = screen.getByRole('button', { name: /close/i });
+    expect(closeButton).toBeInTheDocument();
+    await user.click(closeButton);
+    expect(baseProps.onClose).toHaveBeenCalled();
+  });
 });

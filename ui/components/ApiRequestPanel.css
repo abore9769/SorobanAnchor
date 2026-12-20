@@ -158,6 +158,70 @@
   font-size: 16px;
 }
 
+/* cURL Preview Toggle */
+.curl-preview-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.curl-preview-toggle-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #6b7280;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.curl-preview-toggle-button {
+  padding: 4px 10px;
+  background: transparent;
+  color: #2563eb;
+  border: 1px solid #bfdbfe;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+  white-space: nowrap;
+}
+
+.curl-preview-toggle-button:hover {
+  background: #eff6ff;
+  border-color: #93c5fd;
+}
+
+.curl-preview-toggle-button:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.code-block.curl-block.collapsed {
+  max-height: 96px;
+  overflow-y: hidden;
+  position: relative;
+}
+
+.code-block.curl-block.collapsed::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 32px;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    rgba(31, 41, 55, 0),
+    rgba(31, 41, 55, 0.95)
+  );
+}
+
 /* Skeleton Loader */
 .skeleton-loader {
   display: flex;
@@ -244,6 +308,17 @@
     font-size: 12px;
     padding: 12px;
   }
+
+  .curl-preview-toggle {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .curl-preview-toggle-button {
+    width: 100%;
+    justify-content: center;
+  }
 }
 
 /* Dark Mode Support */
@@ -281,6 +356,28 @@
     background: #0f172a;
   }
 
+  .curl-preview-toggle-label {
+    color: #9ca3af;
+  }
+
+  .curl-preview-toggle-button {
+    color: #93c5fd;
+    border-color: #1e3a8a;
+  }
+
+  .curl-preview-toggle-button:hover {
+    background: #1e3a8a;
+    border-color: #3b82f6;
+  }
+
+  .code-block.curl-block.collapsed::after {
+    background: linear-gradient(
+      to bottom,
+      rgba(15, 23, 42, 0),
+      rgba(15, 23, 42, 0.95)
+    );
+  }
+
   .error-message {
     background: #450a0a;
     border-color: #7f1d1d;
@@ -293,7 +390,8 @@
 
   .copy-button:focus-visible,
   .disclosure-button:focus-visible,
-  .tab-button:focus-visible {
+  .tab-button:focus-visible,
+  .curl-preview-toggle-button:focus-visible {
     outline-color: #93c5fd;
   }
 }
