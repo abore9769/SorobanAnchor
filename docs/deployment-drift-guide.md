@@ -33,7 +33,7 @@ A drift report (`DriftReport`) contains:
 | `is_clean` | `true` when no drift items were found; `false` when at least one difference was detected. |
 | `environment` | The environment the report was produced for (for example, the deployment environment name). |
 | `snapshot_captured_at` | Timestamp indicating when the observed snapshot was captured. |
-| `items` | The list of detected differences (`DriftItem`). Empty when `is_clean` is `true`. |
+| `items` | The list of detected differences (`DriftItem`). Empty when `is_clean` is `true`. Items are ordered by severity (critical, then medium, then low) and, within a severity, by field name; each field appears at most once, so the same report always reads the same way for operator review. |
 
 Each drift item (`DriftItem`) contains:
 
@@ -43,6 +43,10 @@ Each drift item (`DriftItem`) contains:
 | `expected` | The value from the expected configuration. |
 | `observed` | The value found in the observed configuration. |
 | `severity` | The severity assigned to this difference (`DriftSeverity`). |
+
+The per-severity totals (`critical_count`, `medium_count`, `low_count`) count
+the deduplicated items, so they always match the length of `items` when summed
+across severities.
 
 ### Severity levels
 

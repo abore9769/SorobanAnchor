@@ -320,7 +320,9 @@ fn test_freshness_score_influences_refresh_decision() {
 
 #[cfg(test)]
 mod probe_timeout_validation_tests {
-    use anchorkit::synthetic_probe::{ProbeConfig, ProbeKind, MAX_PROBE_TIMEOUT_MS};
+    use anchorkit::synthetic_probe::{
+        ProbeConfig, ProbeKind, ProbeResult, SyntheticProbeRunner, MAX_PROBE_TIMEOUT_MS,
+    };
 
     #[test]
     fn zero_threshold_is_rejected() {
@@ -413,7 +415,7 @@ mod probe_timeout_validation_tests {
     fn valid_endpoint_still_accepted() {
         let cfg = ProbeConfig::new(1, ProbeKind::Ping, "https://anchor.example.com")
             .expect("valid endpoint must be accepted");
-        assert_eq!(cfg.endpoint, "https://anchor.example.com");
+        assert_eq!(cfg.target, "https://anchor.example.com");
     }
 }
 
@@ -565,10 +567,52 @@ mod probe_latency_classification_tests {
     }
 
     #[test]
+    fn timeout_is_recorded_separately_from_malformed_response() {
+        let probes = vec![
+            ProbeConfig::new(1, ProbeKind::Ping, "https://anchor.example.com").unwrap(),
+            ProbeConfig::new(
+                2,
+                ProbeKind::StellarToml,
+                "https://anchor.example.com/.well-known/stellar.toml",
+            )
+            .unwrap(),
+        ];
+        let runner = SyntheticProbeRunner::new(probes);
+        let reports = runner.run_all(
+            |c| {
+                if c.id == 1 {
+                    Ok(ProbeResult::timeout(c.id, 9_000, "deadline exceeded"))
+                } else {
+                    Ok(ProbeResult::malformed_response(
+                        c.id,
+                        30,
+                        "unparsable stellar.toml",
+                    ))
+                }
+            },
+            || 0,
+        );
+
+        assert_eq!(
+            reports[0].result.outcome,
+            ProbeOutcome::Timeout("deadline exceeded".into())
+        );
+        assert_eq!(
+            reports[1].result.outcome,
+            ProbeOutcome::MalformedResponse("unparsable stellar.toml".into())
+        );
+        // Both are failures for health scoring, without being generic
+        // `Failure`/`SlowFailure` outcomes.
+        let w = probe_results_to_health_window(&reports);
+        assert_eq!(w.success_count, 0);
+        assert_eq!(w.failure_count, 2);
+    }
+
+    #[test]
     fn slow_failure_counts_as_failure_in_health_window() {
         let probes = vec![
-            ProbeConfig::new(1, ProbeKind::Ping, "a").unwrap().with_latency_threshold(1_000).unwrap(),
-            ProbeConfig::new(2, ProbeKind::Ping, "b").unwrap().with_latency_threshold(1_000).unwrap(),
+            ProbeConfig::new(1, ProbeKind::Ping, "https://anchor.example.com").unwrap().with_latency_threshold(1_000).unwrap(),
+            ProbeConfig::new(2, ProbeKind::Ping, "https://anchor.example.com").unwrap().with_latency_threshold(1_000).unwrap(),
         ];
         let runner = SyntheticProbeRunner::new(probes);
         let reports = runner.run_all(
@@ -588,7 +632,7 @@ mod probe_latency_classification_tests {
 
     fn window_for(latencies: &[u64]) -> anchorkit::anchor_health::HealthWindow {
         let probes: Vec<ProbeConfig> = (0..latencies.len() as u64)
-            .map(|i| ProbeConfig::new(i, ProbeKind::Ping, "a").unwrap())
+            .map(|i| ProbeConfig::new(i, ProbeKind::Ping, "https://anchor.example.com").unwrap())
             .collect();
         let runner = SyntheticProbeRunner::new(probes);
         let reports = runner.run_all(

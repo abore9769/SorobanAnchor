@@ -14,6 +14,7 @@ This document describes the complete lifecycle for building, deploying, validati
 6. [Admin Capability Management](#admin-capability-management)
 7. [Failure Recovery / Rollback](#failure-recovery--rollback)
 8. [Troubleshooting Common Issues](#troubleshooting-common-issues)
+9. [Escalation Paths](#escalation-paths)
 
 ---
 
@@ -645,7 +646,8 @@ role tier) over changing the global default, and record the reason. See
 `examples/rate_limit_override_example.sh` for a scoped override pattern.
 
 If the evidence does not show a policy error, do not change limits; the
-rejection is working as designed.
+rejection is working as designed. When the evidence does show a system failure,
+follow [Escalation Paths](#escalation-paths).
 
 ### Issue: Service State Not Persisting
 
@@ -660,6 +662,57 @@ rejection is working as designed.
 1. Run `./scripts/validate_all.sh` for detailed errors
 2. Check config against `config_schema.json`
 3. Ensure required fields are present
+
+---
+
+## Escalation Paths
+
+This repository deliberately stores **no private contact details**: no phone
+numbers, personal email addresses, pager identifiers, or named on-call
+individuals belong in the repository, in configs, or in issues and pull
+requests. Escalation therefore resolves destinations from the operator's own
+environment at incident time rather than from repository content.
+
+### When to escalate
+
+Use the signals the repository already produces to pick the escalation tier:
+
+| Signal | Where it comes from | Tier |
+|---|---|---|
+| Critical drift item (wrong network, version, or admin) | Drift report severities — see the [drift report guide](./deployment-drift-guide.md) | Immediate |
+| Health snapshot enters a critical state | `build_health_report()` / `build_health_snapshot()` — see [Health Checks and Readiness](./health-checks.md) | Immediate |
+| Alert routed with no destination (`has_route()` is `false`) | Alert routing visibility — see [Alert Route Selection and Failure Visibility](./alert-routing.md) | Same-day investigation |
+| Rate-limit rejection classified as a system failure | The triage sequence above | Same-day investigation |
+| Suspected key compromise or signing misuse | Release-signing and governance docs | Immediate, security path |
+
+### How to escalate
+
+1. **Resolve the destination from operator-held state, not the repository.**
+   Use your organization's secrets store or the private maintainer channel
+   described in the [onboarding guide's escalation section](./ONBOARDING.md#9--escalation-and-contacts).
+   Never commit a contact endpoint, and never paste one into an issue, log
+   line, or alert payload.
+2. **Route through configured channels first.** Deliver alerts through the
+   configured monitoring routes; only escalate outside them when routing
+   returns no destination or the incident predates alerting.
+3. **Use the security path for security issues.** Report suspected
+   vulnerabilities through GitHub's private advisory reporting rather than a
+   public issue — see [Responsible Disclosure](./governance-and-security.md#responsible-disclosure).
+4. **Record the escalation without sensitive material.** Note the incident
+   time, environment name, contract ID, and the observed evidence (error
+   code, drift item, health score). Do not record admin secret keys,
+   transaction signatures, or any private contact details alongside them.
+
+### Escalation hygiene
+
+- Prefer a scoped, reviewable remediation over an ad-hoc fix; follow the
+  [upgrade playbook](./upgrade-playbook.md) for intended changes and the
+  [release checklist](./release-checklist.md) for verification.
+- Keep secrets in environment variables or a secrets manager; the runbook
+  commands reference `$ANCHOR_ADMIN_SECRET` for that reason and no command
+  here should ever be given a literal key.
+- If an escalation contact needs to rotate (compromise, personnel change),
+  update it in the secrets store — not in this document.
 
 ---
 

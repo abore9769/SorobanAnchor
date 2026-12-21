@@ -16,6 +16,7 @@ AnchorKit provides a lightweight metrics layer for operational visibility. The `
 | `http.successes` | Counter | count | HTTP POST requests completed with status < 400 |
 | `http.error_responses` | Counter | count | HTTP POST requests completed with status ≥ 400 |
 | `http.transport_errors` | Counter | count | HTTP POST requests that failed at transport layer |
+| `metrics.overflow.names` | Counter | count | Metric updates dropped because their metric name was new and the per-kind name cap (`MAX_METRIC_NAMES`) was already reached |
 
 ### Webhook Metrics
 
@@ -97,11 +98,24 @@ ship it elsewhere.
 
 ## Label Cardinality
 
-All metrics use **bounded label dimensions**:
+Operation names used by the per-operation metrics and the `*_metered` wrappers
+are caller-supplied strings, so the registry enforces a storage bound instead
+of relying on convention alone:
 
-- Operation names are statically defined in code (not user-provided strings)
-- No unbounded cardinality sources (e.g., transaction IDs, user addresses)
-- Webhook and HTTP metrics have no labels beyond the base metric name
+- Each metric kind (counters, gauges, latency summaries) stores at most
+  `MAX_METRIC_NAMES` (1,024) distinct metric names.
+- Once a kind is at the cap, updates for **new** names of that kind are
+  discarded and counted in the `metrics.overflow.names` counter (namespaced as
+  `<namespace>.metrics.overflow.names` when a namespace is configured).
+- Names already stored keep updating normally, and reads of discarded names
+  return zero-values (`0` for counters, `None` for gauges and latencies), so
+  snapshot export size stays bounded.
+- A growing `metrics.overflow.names` counter signals that dynamic operation
+  names are being generated faster than the cap allows; move those call sites
+  to a fixed set of operation names.
+
+No metric is keyed by unbounded identity dimensions such as transaction IDs or
+user addresses.
 
 ## Namespacing
 

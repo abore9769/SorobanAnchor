@@ -12,7 +12,7 @@ mod metrics_tests {
 
     use anchorkit::{
         http_client::{post_with_options_metered, OutboundRequestOptions},
-        metrics::{names, MetricsRegistry},
+        metrics::{names, MetricsRegistry, MAX_METRIC_NAMES},
         retry::{retry_with_backoff_metered, MockJitterSource, RetryConfig},
         webhook::{deliver_webhook_metered, DlqEntry, WebhookDeliveryConfig},
     };
@@ -420,6 +420,40 @@ mod metrics_tests {
         assert_eq!(result, Err("dns failure".into()));
         assert_eq!(metrics.counter(names::HTTP_REQUESTS), 1);
         assert_eq!(metrics.counter(names::HTTP_TRANSPORT_ERRORS), 1);
+    }
+
+    // -----------------------------------------------------------------------
+    // Label cardinality bound
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn dynamic_operation_names_past_the_cap_overflow_instead_of_growing() {
+        let metrics = MetricsRegistry::new();
+        // Fill the counter map with distinct single-name counters, leaving one
+        // free slot so the failure-counter name of the recorded operation fits.
+        for index in 0..MAX_METRIC_NAMES - 1 {
+            metrics.incr(&format!("dyn.op.{index}.calls"));
+        }
+        metrics.record_call("dyn.op.0", false);
+        assert_eq!(metrics.overflow_names(), 0);
+
+        // The counter map is now full; a new dynamic operation name is dropped
+        // and counted as overflow rather than stored.
+        metrics.record_call("dyn.op.new", false);
+        assert_eq!(metrics.counter(&names::calls("dyn.op.new")), 0);
+        assert_eq!(metrics.counter(&names::failures("dyn.op.new")), 0);
+        assert_eq!(metrics.overflow_names(), 2);
+
+        // Stored names keep updating normally without counting as overflow.
+        metrics.incr("dyn.op.0.calls");
+        assert_eq!(metrics.counter("dyn.op.0.calls"), 2);
+        assert_eq!(metrics.counter(&names::calls("dyn.op.0")), 2);
+        assert_eq!(metrics.counter(&names::failures("dyn.op.0")), 1);
+        assert_eq!(metrics.overflow_names(), 2);
+
+        // Storage stays bounded: the cap plus the overflow counter itself.
+        let snapshot = metrics.snapshot();
+        assert!(snapshot.counters.len() <= MAX_METRIC_NAMES + 1);
     }
 
     // -----------------------------------------------------------------------
