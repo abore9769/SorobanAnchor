@@ -24,8 +24,8 @@ Two constants define the default window:
 values and is used in tests to verify boundary behaviour independently of the
 defaults.
 
-Neither function changes the validation window. Do not adjust the constants to
-make a test pass — fix the timestamp instead.
+Neither function changes the validation window. Do not adjust the constants
+to make a test pass — fix the timestamp instead.
 
 ---
 
@@ -36,7 +36,7 @@ make a test pass — fix the timestamp instead.
 A timestamp is accepted when it falls inside the closed interval
 `[now - max_age_secs, now + max_future_skew_secs]`.
 
-```
+```text
          ←── max_age_secs ──┤      ├── max_future_skew_secs ──→
                             ▼      ▼
   ... ──────────────────────[──────]──────────────────────── ...
@@ -55,7 +55,7 @@ A timestamp is accepted when it falls inside the closed interval
 **Test:** `test_timestamp_within_bounds_accepted`
 (`src/replay_detection.rs`, line 557)
 
-```
+```text
 now = 1_000_000
 is_timestamp_valid(1_000_000,       now, 300, 60)  → true   (age = 0)
 is_timestamp_valid(1_000_000 - 100, now, 300, 60)  → true   (age = 100 ≤ 300)
@@ -74,7 +74,7 @@ second older is rejected.
 `test_stale_and_future_beyond_boundaries_rejected`
 (`src/replay_detection.rs`, lines 576 and 593)
 
-```
+```text
 now = 1_000_000, max_age = 300
 
 timestamp = now - 300  (age = 300 = max_age)  → accepted   ← exact boundary
@@ -101,7 +101,7 @@ submissions.
 `test_stale_and_future_beyond_boundaries_rejected`
 (`src/replay_detection.rs`, lines 576 and 593)
 
-```
+```text
 now = 1_000_000, max_future_skew = 60
 
 timestamp = now + 60  (drift = 60 = max_future_skew)  → accepted   ← exact boundary
@@ -118,7 +118,7 @@ a valid submission timestamp.
 
 **Test:** `test_stale_and_future_beyond_boundaries_rejected` (line 593)
 
-```
+```text
 is_timestamp_valid(0, any_now, any_max_age, any_skew)  → false
 ```
 
@@ -163,7 +163,7 @@ the past-side check still works correctly because age is computed as
 
 **Test:** `test_direction_safe_comparison_no_underflow` (line 614)
 
-```
+```text
 now = 50, max_age = 300, max_future_skew = 60
 
 is_timestamp_valid(20,  50, 300, 60)  → true   (age = 30)
@@ -209,4 +209,5 @@ See [`docs/error-codes.md`](error-codes.md) for the full table.
 
 - Full timestamp validation implementation: `src/replay_detection.rs`
 - Host-side deduplication window (separate, not ledger-based): [`docs/request-id-deduplication.md`](request-id-deduplication.md)
+- Webhook signature and nonce checks, which use a stricter timestamp window than attestations: [`docs/webhook-signatures.md`](webhook-signatures.md)
 - Error code definitions: [`docs/error-codes.md`](error-codes.md)
