@@ -11,7 +11,9 @@
 //!   network, admin address, and a set of expected config entries.
 //! - [`DeploymentSnapshot`] captures the observed state at a point in time.
 //! - [`detect_drift`] compares the two and returns a [`DriftReport`] listing
-//!   every [`DriftItem`] — fields that are missing, changed, or unexpected.
+//!   every [`DriftItem`] — fields that are missing, changed, or unexpected —
+//!   sorted by severity and deduplicated per field so a report reads the same
+//!   way on every run.
 //! - [`detect_drift_logged`] is a thin wrapper that additionally emits a
 //!   structured `deployment.drift_detected` warning through a
 //!   [`StructuredLogger`] whenever drift is found.
@@ -128,7 +130,10 @@ pub struct DriftReport {
     pub environment: String,
     /// Unix timestamp of the snapshot.
     pub snapshot_captured_at: u64,
-    /// All detected drift items, ordered by severity descending.
+    /// All detected drift items, ordered by severity descending (Critical,
+    /// Medium, Low) and, within a severity, by field name. Each field appears
+    /// at most once: repeated occurrences of the same field are deduplicated
+    /// to the highest-severity one.
     pub items: Vec<DriftItem>,
     /// `true` when no drift items were found.
     pub is_clean: bool,
@@ -324,8 +329,18 @@ pub fn detect_drift(spec: &DeploymentSpec, snapshot: &DeploymentSnapshot) -> Dri
         }
     }
 
-    // Sort: Critical first, then Medium, then Low.
-    items.sort_by(|a, b| b.severity.cmp(&a.severity));
+    // Sort and deduplicate for stable operator review: Critical first, then
+    // Medium, then Low; within a severity band, items are ordered by field
+    // name so two runs over the same inputs produce the same report. The same
+    // field can be pushed more than once (e.g. duplicate config keys in the
+    // spec or snapshot); deduplication keeps the highest-severity occurrence
+    // so each field appears at most once.
+    items.sort_by(|a, b| {
+        b.severity
+            .cmp(&a.severity)
+            .then_with(|| a.field.cmp(&b.field))
+    });
+    items.dedup_by(|a, b| a.field == b.field);
 
     let critical_count = items.iter().filter(|i| i.severity == DriftSeverity::Critical).count();
     let medium_count   = items.iter().filter(|i| i.severity == DriftSeverity::Medium).count();
@@ -564,6 +579,91 @@ mod tests {
         assert!(critical_only.iter().all(|i| i.severity == DriftSeverity::Critical));
         let med_and_above = report.items_at_or_above(DriftSeverity::Medium);
         assert!(med_and_above.iter().all(|i| i.severity >= DriftSeverity::Medium));
+    }
+
+    #[test]
+    fn duplicate_expected_config_keys_collapse_to_one_item() {
+        let mut spec = base_spec();
+        // Same key twice in the spec: both entries mismatch the snapshot value.
+        spec.expected_config = vec![
+            ConfigEntry::new("rate_limit", "100"),
+            ConfigEntry::new("rate_limit", "200"),
+        ];
+        let mut snap = base_snapshot();
+        snap.observed_config = vec![ConfigEntry::new("rate_limit", "300")];
+
+        let report = detect_drift(&spec, &snap);
+        let matching: Vec<&DriftItem> = report
+            .items
+            .iter()
+            .filter(|i| i.field == "config.rate_limit")
+            .collect();
+        assert_eq!(
+            matching.len(),
+            1,
+            "duplicate keys must yield one drift item"
+        );
+        assert_eq!(matching[0].severity, DriftSeverity::Medium);
+        assert_eq!(report.medium_count, 1);
+    }
+
+    #[test]
+    fn duplicate_observed_extra_keys_collapse_to_one_item() {
+        let mut spec = base_spec();
+        spec.expected_config = vec![];
+        let mut snap = base_snapshot();
+        snap.observed_config = vec![
+            ConfigEntry::new("extra_key", "one"),
+            ConfigEntry::new("extra_key", "two"),
+        ];
+
+        let report = detect_drift(&spec, &snap);
+        let matching: Vec<&DriftItem> = report
+            .items
+            .iter()
+            .filter(|i| i.field == "config.extra_key")
+            .collect();
+        assert_eq!(
+            matching.len(),
+            1,
+            "duplicate extra keys must yield one drift item"
+        );
+        assert_eq!(matching[0].severity, DriftSeverity::Low);
+        assert_eq!(report.low_count, 1);
+    }
+
+    #[test]
+    fn items_are_ordered_by_severity_then_field_for_stable_review() {
+        let mut spec = base_spec();
+        spec.expected_config = vec![
+            ConfigEntry::new("zeta_key", "1"),
+            ConfigEntry::new("alpha_key", "1"),
+            ConfigEntry::new("mid_key", "1"),
+        ];
+        let mut snap = base_snapshot();
+        snap.observed_version = "0.2.0".into(); // critical item
+        snap.observed_config = vec![
+            ConfigEntry::new("zeta_key", "9"),  // medium
+            ConfigEntry::new("alpha_key", "9"), // medium
+            ConfigEntry::new("mid_key", "9"),   // medium
+            ConfigEntry::new("extra_b", "x"),   // low
+            ConfigEntry::new("extra_a", "x"),   // low
+        ];
+
+        let report = detect_drift(&spec, &snap);
+        let fields: Vec<&str> = report.items.iter().map(|i| i.field.as_str()).collect();
+        assert_eq!(
+            fields,
+            vec![
+                "version",
+                "config.alpha_key",
+                "config.mid_key",
+                "config.zeta_key",
+                "config.extra_a",
+                "config.extra_b",
+            ],
+            "items must be severity-descending then field-ascending"
+        );
     }
 
     #[test]

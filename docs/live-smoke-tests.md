@@ -117,6 +117,14 @@ Each probe returns a `ProbeOutcome`:
 - `Failure` — errored or returned an unexpected result.
 - `SlowFailure` — errored or returned an unexpected result after exceeding the
   threshold.
+- `Timeout` — no usable response arrived within the probe's timeout bound; the
+  timeout is recorded as its own outcome, not as a generic `Failure`.
+- `MalformedResponse` — a response arrived but failed parsing or shape
+  validation; also recorded separately from `Failure`.
+
+`Timeout` and `MalformedResponse` are terminal classifications: they are not
+upgraded to slow variants when latency exceeds the threshold. Both still count
+as failed observations when probe results are aggregated into health windows.
 
 Every probe is bounded by `MAX_PROBE_TIMEOUT_MS`; a probe that does not complete
 within that bound is treated as a failure rather than hanging the runner.

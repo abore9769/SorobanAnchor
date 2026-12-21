@@ -6,6 +6,17 @@
 //! "probes" against each anchor's well-known endpoints and records the result
 //! as a health observation.
 //!
+//! # Probe outcomes
+//!
+//! Successful probes classify as [`ProbeOutcome::Success`] or, when slower
+//! than the configured latency threshold, [`ProbeOutcome::SlowSuccess`].
+//! Failures are recorded with their cause separated: transport and
+//! unexpected-response errors use [`ProbeOutcome::Failure`] (or
+//! [`ProbeOutcome::SlowFailure`] when also slow), a probe that produced no
+//! usable response before its bound uses [`ProbeOutcome::Timeout`], and a
+//! response that arrived but failed parsing or shape validation uses
+//! [`ProbeOutcome::MalformedResponse`].
+//!
 //! # Probe types
 //!
 //! | Type | What is checked |
@@ -189,17 +200,28 @@ pub const MAX_PROBE_TIMEOUT_MS: u64 = 3_600_000;
 // ---------------------------------------------------------------------------
 
 /// Fine-grained outcome of a probe execution.
+///
+/// Timeout and malformed-response conditions are recorded as dedicated
+/// variants rather than folded into [`ProbeOutcome::Failure`], so reports can
+/// distinguish "no response arrived within the bound" from "a response arrived
+/// but failed validation" from other transport errors.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProbeOutcome {
     /// Probe succeeded within the latency threshold.
     Success,
     /// Probe succeeded but took longer than `latency_threshold_ms`.
     SlowSuccess,
-    /// Probe failed (network error, unexpected response, timeout, etc.).
+    /// Probe failed with a transport or unexpected-response error.
     Failure(String),
     /// Probe failed and also took longer than `latency_threshold_ms`.
     /// Carries the underlying failure reason.
     SlowFailure(String),
+    /// No usable response arrived within the probe's timeout bound.
+    /// Carries a timeout reason (e.g. which deadline expired).
+    Timeout(String),
+    /// A response arrived but failed parsing or shape validation.
+    /// Carries the validation reason (e.g. unparsable `stellar.toml`).
+    MalformedResponse(String),
 }
 
 impl ProbeOutcome {
@@ -208,13 +230,28 @@ impl ProbeOutcome {
         matches!(self, ProbeOutcome::Success | ProbeOutcome::SlowSuccess)
     }
 
+    /// Returns `true` only for the [`ProbeOutcome::Timeout`] variant.
+    pub fn is_timeout(&self) -> bool {
+        matches!(self, ProbeOutcome::Timeout(_))
+    }
+
+    /// Returns `true` only for the [`ProbeOutcome::MalformedResponse`] variant.
+    pub fn is_malformed_response(&self) -> bool {
+        matches!(self, ProbeOutcome::MalformedResponse(_))
+    }
+
     /// Convert to the coarser [`EndpointOutcome`] used by health scoring.
+    ///
+    /// `Timeout` and `MalformedResponse` map to `EndpointOutcome::Failure`
+    /// with their reason preserved; health scoring treats them like any other
+    /// failed observation.
     pub fn to_endpoint_outcome(&self) -> EndpointOutcome {
         match self {
             ProbeOutcome::Success | ProbeOutcome::SlowSuccess => EndpointOutcome::Success,
-            ProbeOutcome::Failure(r) | ProbeOutcome::SlowFailure(r) => {
-                EndpointOutcome::Failure(r.clone())
-            },
+            ProbeOutcome::Failure(r)
+            | ProbeOutcome::SlowFailure(r)
+            | ProbeOutcome::Timeout(r)
+            | ProbeOutcome::MalformedResponse(r) => EndpointOutcome::Failure(r.clone()),
         }
     }
 }
@@ -253,6 +290,28 @@ impl ProbeResult {
         }
     }
 
+    /// Convenience constructor for a probe that produced no usable response
+    /// before its timeout bound.  Recorded separately from
+    /// [`ProbeResult::failure`] and [`ProbeResult::malformed_response`] so
+    /// reports can distinguish the three failure modes.
+    pub fn timeout(probe_id: u64, latency_ms: u64, reason: impl Into<String>) -> Self {
+        ProbeResult {
+            probe_id,
+            outcome: ProbeOutcome::Timeout(reason.into()),
+            latency_ms,
+        }
+    }
+
+    /// Convenience constructor for a probe whose response arrived but failed
+    /// parsing or shape validation.
+    pub fn malformed_response(probe_id: u64, latency_ms: u64, reason: impl Into<String>) -> Self {
+        ProbeResult {
+            probe_id,
+            outcome: ProbeOutcome::MalformedResponse(reason.into()),
+            latency_ms,
+        }
+    }
+
     /// Returns `true` when the outcome is `Success` or `SlowSuccess`.
     pub fn is_ok(&self) -> bool {
         self.outcome.is_ok()
@@ -260,6 +319,10 @@ impl ProbeResult {
 
     /// Classify this result against `config`, upgrading plain outcomes to
     /// their slow variants when the observed latency exceeded the threshold.
+    ///
+    /// `Timeout` and `MalformedResponse` outcomes are returned unchanged: a
+    /// timeout is already a latency-bound classification, and a malformed
+    /// response carries its own validation reason.
     fn classify_against(mut self, config: &ProbeConfig) -> Self {
         if self.latency_ms > MAX_PROBE_TIMEOUT_MS {
             self.outcome = ProbeOutcome::Failure(alloc::format!(
@@ -549,6 +612,87 @@ mod tests {
         assert_eq!(window.p50_latency_ms, 0.0);
         assert_eq!(window.started_at, 0);
         assert_eq!(window.ended_at, 0);
+    }
+
+    #[test]
+    fn timeout_and_malformed_response_are_recorded_separately() {
+        let mut configs = Vec::new();
+        configs.push(config(1, ProbeKind::Ping, "https://anchor.example.com"));
+        configs.push(config(
+            2,
+            ProbeKind::StellarToml,
+            "https://anchor.example.com/.well-known/stellar.toml",
+        ));
+        let runner = SyntheticProbeRunner::new(configs);
+
+        let reports = runner.run_all(
+            |cfg| {
+                if cfg.id == 1 {
+                    Ok(ProbeResult::timeout(cfg.id, 2_500, "deadline exceeded"))
+                } else {
+                    Ok(ProbeResult::malformed_response(
+                        cfg.id,
+                        40,
+                        "unparsable stellar.toml",
+                    ))
+                }
+            },
+            || 1_000,
+        );
+
+        assert_eq!(reports.len(), 2);
+        assert_eq!(
+            reports[0].result.outcome,
+            ProbeOutcome::Timeout("deadline exceeded".into())
+        );
+        assert!(reports[0].result.outcome.is_timeout());
+        assert!(!reports[0].result.outcome.is_malformed_response());
+        assert!(!reports[0].result.is_ok());
+        assert_eq!(
+            reports[1].result.outcome,
+            ProbeOutcome::MalformedResponse("unparsable stellar.toml".into())
+        );
+        assert!(reports[1].result.outcome.is_malformed_response());
+        assert!(!reports[1].result.outcome.is_timeout());
+        assert!(!reports[1].result.is_ok());
+
+        // Both remain failures for health scoring, so the window counts two
+        // failed observations even though neither is a generic Failure.
+        let window = probe_results_to_health_window(&reports);
+        assert_eq!(window.success_count, 0);
+        assert_eq!(window.failure_count, 2);
+    }
+
+    #[test]
+    fn timeout_classification_is_not_upgraded_to_slow_variant() {
+        let cfg = config(1, ProbeKind::Ping, "https://anchor.example.com")
+            .with_latency_threshold(1_000)
+            .expect("valid threshold");
+        let runner = SyntheticProbeRunner::new(alloc::vec![cfg]);
+        let reports = runner.run_all(
+            |cfg| Ok(ProbeResult::malformed_response(cfg.id, 5_000, "bad shape")),
+            || 0,
+        );
+        assert_eq!(
+            reports[0].result.outcome,
+            ProbeOutcome::MalformedResponse("bad shape".into())
+        );
+    }
+
+    #[test]
+    fn timeout_and_malformed_map_to_failure_endpoint_outcome_with_reason() {
+        let timeout = ProbeOutcome::Timeout("deadline exceeded".to_string());
+        let malformed = ProbeOutcome::MalformedResponse("bad shape".to_string());
+        assert_eq!(
+            timeout.to_endpoint_outcome().failure_reason(),
+            "deadline exceeded"
+        );
+        assert_eq!(
+            malformed.to_endpoint_outcome().failure_reason(),
+            "bad shape"
+        );
+        assert!(!timeout.is_ok());
+        assert!(!malformed.is_ok());
     }
 
     #[test]
