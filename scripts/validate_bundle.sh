@@ -102,6 +102,55 @@ check_json() {
     fi
 }
 
+sha256_file() {
+    if command -v sha256sum &>/dev/null; then
+        sha256sum "$1" | awk '{print $1}'
+    elif command -v shasum &>/dev/null; then
+        shasum -a 256 "$1" | awk '{print $1}'
+    else
+        echo "ERROR: neither sha256sum nor shasum found" >&2
+        return 1
+    fi
+}
+
+check_manifest() {
+    local manifest="${BUNDLE_DIR}/CHECKSUMS.sha256"
+    if [[ ! -f "${manifest}" ]]; then
+        return
+    fi
+
+    if ! command -v sha256sum &>/dev/null && ! command -v shasum &>/dev/null; then
+        echo "  ✗ Cannot verify bundle manifest — neither sha256sum nor shasum found"
+        FAIL=$((FAIL + 1))
+        return
+    fi
+
+    local actual_manifest=""
+    local file relative_path hash
+    local bundle_prefix="${BUNDLE_DIR%/}/"
+    while IFS= read -r file; do
+        relative_path="${file#"$bundle_prefix"}"
+        if [[ "${relative_path}" == "CHECKSUMS.sha256" ]]; then
+            continue
+        fi
+        if ! hash=$(sha256_file "${file}"); then
+            echo "  ✗ Cannot hash bundle file: ${relative_path}"
+            FAIL=$((FAIL + 1))
+            return
+        fi
+        actual_manifest+="${hash}  ${relative_path}"$'\n'
+    done < <(find "${BUNDLE_DIR}" -type f | sort)
+
+    if diff -u --label "CHECKSUMS.sha256" --label "actual bundle contents" \
+        "${manifest}" <(printf '%s' "${actual_manifest}"); then
+        echo "  ✓ Checksum manifest matches bundle files and hashes"
+        PASS=$((PASS + 1))
+    else
+        echo "  ✗ Checksum manifest differs from bundle files or hashes"
+        FAIL=$((FAIL + 1))
+    fi
+}
+
 echo ""
 echo "=== Bundle Validation: ${TARGET} ==="
 echo ""
@@ -113,6 +162,7 @@ check      "VERSION file"              "VERSION"
 check      "README"                    "README.md"
 check      "LICENSE"                   "LICENSE"
 check      "Checksums"                 "CHECKSUMS.sha256"
+check_manifest
 check_json "Config schema"             "schemas/config_schema.json"
 
 # Example configs
