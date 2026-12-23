@@ -20,8 +20,8 @@ describe("PrecisionFintech", () => {
   it("supports tab switching for positions section", () => {
     render(<PrecisionFintech initialTab="overview" />);
 
-    const overviewTab = screen.getByRole("button", { name: "overview" });
-    const historyTab = screen.getByRole("button", { name: "history" });
+    const overviewTab = screen.getByRole("tab", { name: "overview" });
+    const historyTab = screen.getByRole("tab", { name: "history" });
 
     expect(overviewTab.className).toContain("active");
     expect(historyTab.className).not.toContain("active");
@@ -30,6 +30,59 @@ describe("PrecisionFintech", () => {
 
     expect(historyTab.className).toContain("active");
     expect(overviewTab.className).not.toContain("active");
+  });
+
+  it("exposes accessible tab roles and selected state", () => {
+    render(<PrecisionFintech initialTab="overview" />);
+
+    const tablist = screen.getByRole("tablist");
+    expect(tablist).toBeInTheDocument();
+
+    const overviewTab = screen.getByRole("tab", { name: "overview" });
+    const historyTab = screen.getByRole("tab", { name: "history" });
+
+    expect(overviewTab).toHaveAttribute("aria-selected", "true");
+    expect(historyTab).toHaveAttribute("aria-selected", "false");
+
+    const panel = screen.getByRole("tabpanel");
+    expect(panel).toBeInTheDocument();
+    expect(overviewTab).toHaveAttribute("aria-controls", panel.id);
+    expect(panel).toHaveAttribute("aria-labelledby", overviewTab.id);
+
+    fireEvent.click(historyTab);
+
+    expect(historyTab).toHaveAttribute("aria-selected", "true");
+    expect(overviewTab).toHaveAttribute("aria-selected", "false");
+    expect(screen.getByRole("tabpanel")).toHaveAttribute("aria-labelledby", historyTab.id);
+  });
+
+  it("wraps the positions table in a responsive scroll container", () => {
+    render(<PrecisionFintech />);
+
+    const table = screen.getByRole("table");
+    const wrapper = table.closest("[data-testid='positions-table-scroll']");
+
+    expect(wrapper).not.toBeNull();
+    expect(wrapper).toHaveClass("overflow-x-auto");
+    expect(wrapper).toHaveAttribute("tabindex", "0");
+    expect(wrapper).toHaveAttribute("role", "region");
+    expect(wrapper).toHaveAttribute("aria-label");
+  });
+
+  it("applies contrast-safe badge color classes for light and dark themes", () => {
+    render(<PrecisionFintech />);
+
+    const badges = screen.getAllByTestId("method-badge");
+    expect(badges.length).toBeGreaterThan(0);
+    badges.forEach((badge) => {
+      expect(badge.className).toMatch(/dark:/);
+    });
+
+    const statusBadges = screen.getAllByTestId("status-badge");
+    expect(statusBadges.length).toBeGreaterThan(0);
+    statusBadges.forEach((badge) => {
+      expect(badge.className).toMatch(/dark:/);
+    });
   });
 
   it("renders empty-state row when no positions are provided", () => {
