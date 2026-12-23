@@ -2,6 +2,9 @@
 # Release checklist automation for SorobanAnchor.
 # Usage: ./scripts/release-checklist.sh <version>
 # See docs/release-checklist.md for full documentation.
+#
+# Environment:
+#   RELEASE_EVIDENCE_FILE=<path>  — also save the branch/tag/review evidence summary
 
 set -euo pipefail
 
@@ -120,6 +123,67 @@ if [[ -f scripts/diff_api_snapshot.sh ]]; then
     fi
 else
     info "diff_api_snapshot.sh not found — skipping API snapshot check"
+fi
+
+# 12. Branch protection evidence (informational — never changes the result)
+# Summarises branch, tag, and review state as plain text so it can be pasted
+# into the release record. Set RELEASE_EVIDENCE_FILE=<path> to also save it.
+collect_evidence() {
+    local tag="v${VERSION}"
+    local upstream ahead_behind tag_local tag_remote tag_sig last_merge protection
+
+    upstream=$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || echo "none")
+    ahead_behind=$(git rev-list --left-right --count HEAD...origin/main 2>/dev/null \
+        | awk '{print $1 " ahead, " $2 " behind"}' || true)
+    if git rev-parse -q --verify "refs/tags/${tag}" &>/dev/null; then
+        tag_local="present"
+        if git tag -v "${tag}" &>/dev/null; then
+            tag_sig="signature verified"
+        else
+            tag_sig="unsigned or unverifiable"
+        fi
+    else
+        tag_local="absent"
+        tag_sig="n/a"
+    fi
+    if git ls-remote --exit-code --tags origin "refs/tags/${tag}" &>/dev/null; then
+        tag_remote="present"
+    else
+        tag_remote="absent or unreachable"
+    fi
+    last_merge=$(git log -1 --merges --format='%h %s' 2>/dev/null || true)
+
+    # Branch protection requires an authenticated GitHub CLI; skip quietly otherwise.
+    protection="unavailable (gh CLI not installed or not authenticated)"
+    if command -v gh &>/dev/null && gh auth status &>/dev/null; then
+        protection=$(gh api "repos/{owner}/{repo}/branches/main/protection" \
+            --jq '"required reviews: \(.required_pull_request_reviews.required_approving_review_count // "none"), " +
+                  "status checks: \((.required_status_checks.contexts // []) | length), " +
+                  "enforce admins: \(.enforce_admins.enabled // false), " +
+                  "signed commits: \(.required_signatures.enabled // false)"' \
+            2>/dev/null || echo "unavailable (branch not protected or insufficient permissions)")
+    fi
+
+    echo "Release evidence for ${tag}"
+    echo "  Generated     : $(date -u '+%Y-%m-%d %H:%M UTC')"
+    echo "  Branch        : ${CURRENT_BRANCH}"
+    echo "  Commit        : ${LOCAL}"
+    echo "  Upstream      : ${upstream}"
+    echo "  vs origin/main: ${ahead_behind:-unknown}"
+    echo "  Tag (local)   : ${tag_local} (${tag_sig})"
+    echo "  Tag (origin)  : ${tag_remote}"
+    echo "  Last merge    : ${last_merge:-none}"
+    echo "  Protection    : ${protection}"
+    echo "  Checks failed : ${FAILURES}"
+}
+
+echo "-------------------------------------------"
+info "Collecting branch protection evidence..."
+EVIDENCE=$(collect_evidence)
+echo "$EVIDENCE"
+if [[ -n "${RELEASE_EVIDENCE_FILE:-}" ]]; then
+    echo "$EVIDENCE" > "${RELEASE_EVIDENCE_FILE}"
+    info "Evidence written to ${RELEASE_EVIDENCE_FILE}"
 fi
 
 echo "-------------------------------------------"

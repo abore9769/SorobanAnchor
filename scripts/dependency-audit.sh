@@ -16,6 +16,9 @@
 #   AUDIT_MAX_DEPS=300           — warn if transitive dep count exceeds this
 #   AUDIT_DENIED_LICENSES        — space-separated list of denied SPDX license IDs
 #
+# The security scan prints a short summary (vulnerability/warning counts and
+# affected direct dependencies) before the raw cargo-audit output.
+#
 # Exit codes:
 #   0 — no policy violations
 #   1 — one or more violations found
@@ -197,12 +200,57 @@ if $QUICK; then
 elif command -v cargo-audit &>/dev/null || cargo audit --version &>/dev/null 2>&1; then
     echo ""
     AUDIT_RESULT=0
-    # --deny warnings: any advisory (including informational) fails the build
-    if cargo audit --deny warnings 2>&1; then
+    # --deny warnings: any advisory (including informational) fails the build.
+    # Output is captured so a short summary can be printed before the raw log.
+    AUDIT_OUTPUT=$(cargo audit --deny warnings 2>&1) || AUDIT_RESULT=$?
+
+    # Summarise counts from cargo-audit's trailing "N vulnerabilities found" /
+    # "N allowed warnings found" lines, and list affected crates.
+    VULN_COUNT=$(echo "$AUDIT_OUTPUT" | grep -oE '[0-9]+ vulnerabilit(y|ies) found' \
+        | head -1 | grep -oE '^[0-9]+' || true)
+    WARN_COUNT=$(echo "$AUDIT_OUTPUT" | grep -oE '[0-9]+ allowed warnings? found' \
+        | head -1 | grep -oE '^[0-9]+' || true)
+    VULN_COUNT="${VULN_COUNT:-0}"
+    WARN_COUNT="${WARN_COUNT:-0}"
+    AFFECTED_CRATES=$(echo "$AUDIT_OUTPUT" | awk '/^Crate:/ {print $2}' | sort -u || true)
+    DIRECT_NAMES=$(cargo metadata --no-deps --format-version 1 2>/dev/null \
+        | python3 -c "
+import sys, json
+data = json.load(sys.stdin)
+pkg = next((p for p in data['packages'] if p['name'] == 'anchorkit'), None)
+if pkg:
+    for d in sorted(set(d['name'] for d in pkg['dependencies'])):
+        print(d)
+" 2>/dev/null || true)
+    AFFECTED_DIRECT=""
+    if [[ -n "$AFFECTED_CRATES" && -n "$DIRECT_NAMES" ]]; then
+        AFFECTED_DIRECT=$(comm -12 <(printf '%s\n' "$AFFECTED_CRATES") \
+            <(printf '%s\n' "$DIRECT_NAMES" | sort -u) || true)
+    fi
+    AFFECTED_COUNT=$(printf '%s' "$AFFECTED_CRATES" | grep -c . || true)
+    AFFECTED_DIRECT_COUNT=$(printf '%s' "$AFFECTED_DIRECT" | grep -c . || true)
+
+    info "Audit summary:"
+    echo "     Vulnerabilities         : ${VULN_COUNT}"
+    echo "     Warnings (advisories)   : ${WARN_COUNT}"
+    echo "     Affected crates         : ${AFFECTED_COUNT}"
+    echo "     Affected direct deps    : ${AFFECTED_DIRECT_COUNT}"
+    if [[ -n "$AFFECTED_DIRECT" ]]; then
+        echo "$AFFECTED_DIRECT" | sed 's/^/       - /'
+    fi
+    report_add "vulnerabilities=${VULN_COUNT}"
+    report_add "advisory_warnings=${WARN_COUNT}"
+    report_add "affected_direct_deps=${AFFECTED_DIRECT_COUNT}"
+
+    echo ""
+    info "Raw cargo audit output:"
+    echo "$AUDIT_OUTPUT" | sed 's/^/     /'
+    echo ""
+
+    if [[ "$AUDIT_RESULT" -eq 0 ]]; then
         pass "No known vulnerabilities found"
         report_add "security_scan=pass"
     else
-        AUDIT_RESULT=$?
         fail "Security vulnerabilities detected — see output above"
         report_add "security_scan=fail"
         # Counts are already printed by cargo-audit; bump our failure counter.
