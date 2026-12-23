@@ -4,10 +4,10 @@
 #   .\scripts\package_release.ps1 [-Version "0.2.0"]
 #
 # Outputs:
-#   dist\anchorkit-<VERSION>.zip          — release zip archive
+#   dist\anchorkit-<VERSION>.tar.gz       — release tarball
 #   dist\anchorkit-<VERSION>\             — unpacked artifact directory
 #
-# Required tools: cargo, rustup
+# Required tools: cargo, rustup, tar
 
 param(
     [string]$Version = ""
@@ -29,14 +29,14 @@ if (-not $Version) {
 
 $DistDir    = "dist"
 $BundleDir  = "$DistDir\anchorkit-$Version"
-$ZipOut     = "$DistDir\anchorkit-$Version.zip"
+$Tarball    = "$DistDir\anchorkit-$Version.tar.gz"
 $WasmTarget = "wasm32-unknown-unknown"
 $WasmOut    = "target\$WasmTarget\release\anchorkit.wasm"
 
 Write-Host "=== SorobanAnchor Release Packaging ===" -ForegroundColor Cyan
 Write-Host "    Version : $Version"
 Write-Host "    Bundle  : $BundleDir"
-Write-Host "    Zip     : $ZipOut"
+Write-Host "    Tarball : $Tarball"
 Write-Host ""
 
 # ── Step 1: Ensure WASM target ───────────────────────────────────────────────
@@ -95,22 +95,27 @@ Get-ChildItem $BundleDir -Recurse -File | ForEach-Object {
     Write-Host "        $($_.FullName.Replace((Resolve-Path $BundleDir).Path, ''))"
 }
 
-# ── Step 5: Create zip archive ───────────────────────────────────────────────
-Write-Host "[5/6] Creating zip archive $ZipOut..." -ForegroundColor Yellow
+# ── Step 5: Create tarball ───────────────────────────────────────────────────
+Write-Host "[5/6] Creating tarball $Tarball..." -ForegroundColor Yellow
 if (-not (Test-Path $DistDir)) { New-Item -ItemType Directory -Path $DistDir | Out-Null }
-if (Test-Path $ZipOut) { Remove-Item $ZipOut }
-Compress-Archive -Path $BundleDir -DestinationPath $ZipOut
-$zipSize = (Get-Item $ZipOut).Length
-Write-Host "      Zip size: $([math]::Round($zipSize/1KB, 1)) KB"
+if (Test-Path $Tarball) { Remove-Item $Tarball }
+tar -czf $Tarball -C $DistDir "anchorkit-$Version"
+if ($LASTEXITCODE -ne 0) { Write-Error "tar archive creation failed"; exit 1 }
+$tarballSize = (Get-Item $Tarball).Length
+Write-Host "      Tarball size: $([math]::Round($tarballSize/1KB, 1)) KB"
 
 # ── Step 6: Generate checksum ────────────────────────────────────────────────
 Write-Host "[6/6] Generating SHA-256 checksum..." -ForegroundColor Yellow
-$hash = (Get-FileHash $ZipOut -Algorithm SHA256).Hash
+$hash = (Get-FileHash $Tarball -Algorithm SHA256).Hash.ToLowerInvariant()
 $checksumFile = "$DistDir\anchorkit-$Version.sha256"
-"$hash  anchorkit-$Version.zip" | Set-Content $checksumFile
+[System.IO.File]::WriteAllText(
+    $checksumFile,
+    "$hash  anchorkit-$Version.tar.gz`n",
+    [System.Text.Encoding]::ASCII
+)
 Write-Host "      $hash"
 
 Write-Host ""
 Write-Host "=== Release packaging complete ===" -ForegroundColor Green
-Write-Host "    Zip      : $ZipOut"
+Write-Host "    Tarball  : $Tarball"
 Write-Host "    Checksum : $checksumFile"
