@@ -95,14 +95,16 @@ if $GENERATE; then
     fi
 
     # Generate per-artifact checksum manifest inside the bundle.
+    # Entries are sorted by relative path (LC_ALL=C) so the manifest is
+    # deterministic and diffs stay readable across runs.
     section "Generating per-artifact checksums → ${ARTIFACT_CHECKSUMS}"
     {
-        find "${BUNDLE_DIR}" -type f ! -name 'CHECKSUMS.sha256' | sort | while read -r f; do
+        find "${BUNDLE_DIR}" -type f ! -name 'CHECKSUMS.sha256' | LC_ALL=C sort | while read -r f; do
             hash=$(sha256_file "$f")
             rel="${f#${BUNDLE_DIR}/}"
             echo "${hash}  ${rel}"
         done
-    } > "${ARTIFACT_CHECKSUMS}"
+    } | LC_ALL=C sort -k2 > "${ARTIFACT_CHECKSUMS}"
     echo "  Written: ${ARTIFACT_CHECKSUMS}"
     cat "${ARTIFACT_CHECKSUMS}" | sed 's/^/    /'
 
@@ -173,6 +175,7 @@ if [[ ! -f "${EXTRACT_DIR}/CHECKSUMS.sha256" ]]; then
 else
     echo "  Verifying per-artifact checksums from CHECKSUMS.sha256..."
     echo ""
+    # Iterate entries sorted by relative path (LC_ALL=C) for stable, readable output.
     while IFS= read -r line; do
         [[ -z "${line}" ]] && continue
         EXPECTED_HASH=$(echo "${line}" | awk '{print $1}')
@@ -190,7 +193,7 @@ else
                 echo "        Actual   : ${ACTUAL}"
             fi
         fi
-    done < "${EXTRACT_DIR}/CHECKSUMS.sha256"
+    done < <(LC_ALL=C sort -k2 "${EXTRACT_DIR}/CHECKSUMS.sha256")
 fi
 
 # Step 3: Verify WASM magic bytes as a sanity check.
