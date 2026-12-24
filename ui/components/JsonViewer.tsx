@@ -125,6 +125,53 @@ const THEMES: Record<
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
+/** Maximum nesting depth the tree renderer will attempt to expand. */
+const MAX_SAFE_DEPTH = 64;
+/** Maximum serialized size (in characters) the viewer will render. */
+const MAX_SAFE_SIZE = 1_000_000;
+
+/**
+ * Lightweight validation for incoming JSON payloads. Walks the value
+ * iteratively (no recursion) to measure nesting depth and serialized size so
+ * that pathological input cannot overwhelm the render path.
+ */
+function validateJsonInput(data: JsonValue): {
+  ok: boolean;
+  reason?: "depth" | "size";
+} {
+  // Iterative depth check
+  let maxDepth = 0;
+  const stack: Array<{ value: JsonValue; depth: number }> = [
+    { value: data, depth: 0 },
+  ];
+  while (stack.length > 0) {
+    const { value, depth } = stack.pop()!;
+    if (depth > maxDepth) maxDepth = depth;
+    if (maxDepth > MAX_SAFE_DEPTH) return { ok: false, reason: "depth" };
+    if (value !== null && typeof value === "object") {
+      const children = Array.isArray(value)
+        ? value
+        : Object.values(value as JsonObject);
+      for (const child of children) {
+        stack.push({ value: child, depth: depth + 1 });
+      }
+    }
+  }
+
+  // Serialized size check
+  let serialized: string | undefined;
+  try {
+    serialized = JSON.stringify(data);
+  } catch {
+    return { ok: false, reason: "size" };
+  }
+  if (serialized !== undefined && serialized.length > MAX_SAFE_SIZE) {
+    return { ok: false, reason: "size" };
+  }
+
+  return { ok: true };
+}
+
 function getType(val: JsonValue): string {
   if (val === null) return "null";
   if (Array.isArray(val)) return "array";
@@ -654,6 +701,7 @@ export function JsonViewer({
     return acc;
   });
 
+  const validation = useMemo(() => validateJsonInput(data), [data]);
   const json = useMemo(() => JSON.stringify(data, null, 2), [data]);
   const lineRef = useRef(0);
 
@@ -684,6 +732,7 @@ export function JsonViewer({
   const collapseAll = () => setExpandedPaths(new Set());
 
   const copy = () => {
+    if (!validation.ok) return;
     navigator.clipboard.writeText(json);
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
@@ -692,8 +741,11 @@ export function JsonViewer({
   // Reset line counter on each render
   lineRef.current = 0;
 
-  const rawHighlighted = useMemo(() => syntaxHighlightRaw(json, t), [json, t]);
-  const lineCount = json.split("\n").length;
+  const rawHighlighted = useMemo(
+    () => (validation.ok ? syntaxHighlightRaw(json, t) : ""),
+    [json, t, validation.ok],
+  );
+  const lineCount = validation.ok ? json.split("\n").length : 0;
   const hasNoMatches = search.trim().length > 0 && matchCount === 0;
 
   return (
@@ -790,11 +842,13 @@ export function JsonViewer({
               {responseTime}ms
             </span>
           )}
-          <span
-            style={{ fontFamily: "monospace", fontSize: 10, color: t.lineNum }}
-          >
-            {lineCount} lines
-          </span>
+          {validation.ok && (
+            <span
+              style={{ fontFamily: "monospace", fontSize: 10, color: t.lineNum }}
+            >
+              {lineCount} lines
+            </span>
+          )}
         </div>
       </div>
 
@@ -944,7 +998,25 @@ export function JsonViewer({
           scrollbarColor: `${t.border} ${t.bg}`,
         }}
       >
-        {mode === "tree" ? (
+        {!validation.ok ? (
+          <div
+            role="status"
+            aria-live="polite"
+            data-json-fallback={validation.reason}
+            style={{
+              padding: "24px 16px",
+              textAlign: "center",
+              fontFamily: "monospace",
+              fontSize: 11,
+              color: t.muted,
+              letterSpacing: "0.04em",
+            }}
+          >
+            {validation.reason === "depth"
+              ? "This JSON payload is nested too deeply to display safely."
+              : "This JSON payload is too large to display safely."}
+          </div>
+        ) : mode === "tree" ? (
           hasNoMatches ? (
             <div
               role="status"

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useAnchorPlayground, SEP_PROTOCOLS } from "../hooks/useAnchorPlayground";
 import { AnchorPlaygroundHeader } from "./AnchorPlaygroundHeader";
 import { AnchorPlaygroundOperationSelector } from "./AnchorPlaygroundOperationSelector";
@@ -9,6 +9,22 @@ import { AnchorErrorBoundary } from "./AnchorErrorBoundary";
 function AnchorPlaygroundInner() {
   const [dark, setDark] = useState(true);
   const pg = useAnchorPlayground();
+  const [runningOperation, setRunningOperation] = useState<string | null>(null);
+  const inFlightRef = useRef(false);
+
+  const handleSend = useCallback(async () => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    setRunningOperation(pg.activeEp?.name ?? "request");
+    try {
+      await pg.sendRequest();
+    } finally {
+      inFlightRef.current = false;
+      setRunningOperation(null);
+    }
+  }, [pg]);
+
+  const loadingLabel = runningOperation ? `Sending ${runningOperation}…` : "Sending request…";
 
   return (
     <div
@@ -43,9 +59,10 @@ function AnchorPlaygroundInner() {
           jwt={pg.jwt}
           url={pg.buildUrl()}
           loading={pg.loading}
+          loadingLabel={loadingLabel}
           onParamChange={pg.setParam}
           onJwtChange={pg.setJwt}
-          onSend={pg.sendRequest}
+          onSend={handleSend}
         />
 
         <AnchorPlaygroundResponseViewer

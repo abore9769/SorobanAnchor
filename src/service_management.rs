@@ -673,6 +673,99 @@ impl DependencyManager {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Restart / stop preflight diagnostics
+// ---------------------------------------------------------------------------
+
+/// A service operation that can be checked with [`ServicePreflight::check`]
+/// before it is carried out.
+#[contracttype]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ServiceAction {
+    /// Disable the service and then enable it again.
+    Restart,
+    /// Disable the service.
+    Stop,
+}
+
+/// Read-only report describing what a restart or stop would change.
+///
+/// Produced by [`ServicePreflight::check`]; building it never modifies
+/// stored state.
+#[contracttype]
+#[derive(Clone, Debug)]
+pub struct ServicePreflightReport {
+    /// Anchor address the report applies to.
+    pub anchor: Address,
+    /// Service the action targets.
+    pub service_code: u32,
+    /// Action being checked.
+    pub action: ServiceAction,
+    /// Whether the service is currently enabled.
+    pub currently_enabled: bool,
+    /// Whether an active maintenance window covers the service.
+    pub in_maintenance: bool,
+    /// Enabled services that depend on `service_code`.
+    pub active_dependents: Vec<u32>,
+    /// Whether the action would change the stored service state.
+    pub will_change: bool,
+    /// Whether the action would be rejected if attempted now.
+    pub blocked: bool,
+}
+
+/// Preflight diagnostics for service restart and stop operations.
+pub struct ServicePreflight;
+
+impl ServicePreflight {
+    /// Report what `action` would change for `service_code` without
+    /// performing it.
+    ///
+    /// - `Stop` changes state only when the service is enabled, and is
+    ///   blocked by an active maintenance window or by enabled dependents.
+    /// - `Restart` always cycles the service, and is blocked by an active
+    ///   maintenance window. Enabled dependents are listed because they are
+    ///   briefly left without their prerequisite while the restart runs.
+    pub fn check(
+        env: &Env,
+        anchor: &Address,
+        service_code: u32,
+        action: ServiceAction,
+    ) -> ServicePreflightReport {
+        let currently_enabled = ServiceManager::is_service_enabled(env, anchor, service_code);
+        let in_maintenance = MaintenanceManager::is_in_maintenance(env, anchor, service_code);
+
+        let graph = DependencyManager::get_graph(env, anchor);
+        let mut active_dependents: Vec<u32> = Vec::new(env);
+        for e in graph.edges.iter() {
+            if e.dependency_code == service_code
+                && ServiceManager::is_service_enabled(env, anchor, e.service_code)
+                && !active_dependents.contains(e.service_code)
+            {
+                active_dependents.push_back(e.service_code);
+            }
+        }
+
+        let (will_change, blocked) = match action {
+            ServiceAction::Stop => (
+                currently_enabled,
+                in_maintenance || !active_dependents.is_empty(),
+            ),
+            ServiceAction::Restart => (true, in_maintenance),
+        };
+
+        ServicePreflightReport {
+            anchor: anchor.clone(),
+            service_code,
+            action,
+            currently_enabled,
+            in_maintenance,
+            active_dependents,
+            will_change,
+            blocked,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1003,6 +1096,73 @@ mod tests {
         let anchor = make_anchor(&env);
         // No edges defined — any service's deps are trivially met
         assert!(DependencyManager::assert_dependencies_met(&env, &anchor, 42).is_ok());
+    }
+
+    // ── Restart / stop preflight diagnostics ──────────────────────────────────
+
+    #[test]
+    fn test_preflight_stop_enabled_service_without_dependents() {
+        let env = make_env();
+        let anchor = make_anchor(&env);
+        ServiceManager::enable_service(&env, &anchor, 1).unwrap();
+        let report = ServicePreflight::check(&env, &anchor, 1, ServiceAction::Stop);
+        assert!(report.currently_enabled);
+        assert!(!report.in_maintenance);
+        assert!(report.active_dependents.is_empty());
+        assert!(report.will_change);
+        assert!(!report.blocked);
+        // Preflight must not modify state
+        assert!(ServiceManager::is_service_enabled(&env, &anchor, 1));
+    }
+
+    #[test]
+    fn test_preflight_stop_disabled_service_is_noop() {
+        let env = make_env();
+        let anchor = make_anchor(&env);
+        let report = ServicePreflight::check(&env, &anchor, 1, ServiceAction::Stop);
+        assert!(!report.currently_enabled);
+        assert!(!report.will_change);
+        assert!(!report.blocked);
+    }
+
+    #[test]
+    fn test_preflight_stop_blocked_by_active_dependent() {
+        let env = make_env();
+        let anchor = make_anchor(&env);
+        DependencyManager::add_dependency(&env, &anchor, 2, 1).unwrap();
+        ServiceManager::enable_service(&env, &anchor, 1).unwrap();
+        ServiceManager::enable_service(&env, &anchor, 2).unwrap();
+        let report = ServicePreflight::check(&env, &anchor, 1, ServiceAction::Stop);
+        assert_eq!(report.active_dependents.len(), 1);
+        assert_eq!(report.active_dependents.get(0).unwrap(), 2);
+        assert!(report.blocked);
+    }
+
+    #[test]
+    fn test_preflight_restart_lists_dependents_but_not_blocked() {
+        let env = make_env();
+        let anchor = make_anchor(&env);
+        DependencyManager::add_dependency(&env, &anchor, 2, 1).unwrap();
+        ServiceManager::enable_service(&env, &anchor, 1).unwrap();
+        ServiceManager::enable_service(&env, &anchor, 2).unwrap();
+        let report = ServicePreflight::check(&env, &anchor, 1, ServiceAction::Restart);
+        assert_eq!(report.active_dependents.len(), 1);
+        assert!(report.will_change);
+        assert!(!report.blocked);
+    }
+
+    #[test]
+    fn test_preflight_blocked_during_maintenance() {
+        let env = make_env();
+        let anchor = make_anchor(&env);
+        set_time(&env, 1500);
+        MaintenanceManager::schedule_window(
+            &env, &anchor, 1000, 2000, "upgrade", Vec::new(&env),
+        ).unwrap();
+        let stop = ServicePreflight::check(&env, &anchor, 1, ServiceAction::Stop);
+        let restart = ServicePreflight::check(&env, &anchor, 1, ServiceAction::Restart);
+        assert!(stop.in_maintenance && stop.blocked);
+        assert!(restart.in_maintenance && restart.blocked);
     }
 }
 

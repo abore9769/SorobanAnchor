@@ -42,6 +42,15 @@ describe("AnchorPlaygroundRequestBuilder", () => {
     expect(onParamChange).toHaveBeenCalledWith("asset_code", "USDC");
   });
 
+  it("exposes required state and label association for required params", () => {
+    render(<AnchorPlaygroundRequestBuilder {...defaults} endpoint={sep6Deposit} />);
+    const requiredInput = screen.getByTestId("param-asset_code");
+    expect(requiredInput).toHaveAttribute("aria-required", "true");
+    const label = screen.getByText(/asset_code/i, { selector: "label" });
+    expect(label).toHaveAttribute("for", requiredInput.id);
+    expect(label).toHaveTextContent(/required/i);
+  });
+
   it("calls onJwtChange when JWT input changes", () => {
     render(<AnchorPlaygroundRequestBuilder {...defaults} />);
     fireEvent.change(screen.getByTestId("jwt-input"), { target: { value: "my.jwt.token" } });

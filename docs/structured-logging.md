@@ -24,6 +24,10 @@ Every entry is a `LogRecord` and serialises to a single JSON line via
 
 Key order in the envelope is fixed (`ts`, `seq`, `level`, `event`, `fields`).
 String values are JSON-escaped.
+Field names are restricted by the centralized allowlist in `structured_log`:
+unapproved fields are omitted when the logger accepts a record and when a
+`LogRecord` is serialized directly. The allowlist covers the event catalog and
+the supported `trace_id` and `span_id` correlation fields.
 
 ## Using the logger
 

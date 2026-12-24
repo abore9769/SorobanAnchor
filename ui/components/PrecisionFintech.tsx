@@ -230,6 +230,20 @@ export default function PrecisionFintech({
         .tab:hover:not(.active) {
           color: #888;
         }
+        .tab:focus-visible {
+          outline: 2px solid var(--mint);
+          outline-offset: 2px;
+        }
+
+        .table-scroll {
+          width: 100%;
+          max-width: 100%;
+          overflow-x: auto;
+          -webkit-overflow-scrolling: touch;
+        }
+        .table-scroll table {
+          min-width: 640px;
+        }
 
         .metric-card {
           background: var(--surface);
@@ -284,7 +298,7 @@ export default function PrecisionFintech({
         {/* Header */}
         <header
           style={{ borderBottom: "1px solid #111" }}
-          className="flex items-center justify-between px-8 py-5"
+          className="flex flex-wrap items-center justify-between gap-4 px-4 py-5 sm:px-8"
         >
           <div className="flex items-center gap-8">
             <div>
@@ -315,7 +329,7 @@ export default function PrecisionFintech({
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <div
               style={{ fontSize: 11, color: "#444", letterSpacing: "0.05em" }}
             >
@@ -326,7 +340,7 @@ export default function PrecisionFintech({
           </div>
         </header>
 
-        <div className="px-8 py-8">
+        <div className="px-4 py-8 sm:px-8">
           {/* Headline */}
           <div className="mb-10">
             <div
@@ -374,7 +388,7 @@ export default function PrecisionFintech({
           </div>
 
           {/* Metrics */}
-          <div className="grid grid-cols-4 gap-3 mb-8">
+          <div className="grid grid-cols-1 gap-3 mb-8 sm:grid-cols-2 lg:grid-cols-4">
             {metrics.map((m) => (
               <div key={m.label} className="metric-card">
                 <div
@@ -405,12 +419,9 @@ export default function PrecisionFintech({
             ))}
           </div>
 
-          <div
-            className="grid gap-6"
-            style={{ gridTemplateColumns: "1fr 340px" }}
-          >
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
             {/* Left column */}
-            <div className="flex flex-col gap-6">
+            <div className="flex min-w-0 flex-col gap-6">
               {/* Chart */}
               <div className="glass" style={{ padding: "28px" }}>
                 <div className="flex items-center justify-between mb-8">
@@ -597,10 +608,19 @@ export default function PrecisionFintech({
                   >
                     Positions
                   </div>
-                  <div className="flex gap-1">
+                  <div
+                    className="flex gap-1"
+                    role="tablist"
+                    aria-label="Positions views"
+                  >
                     {["overview", "analytics", "history"].map((t) => (
                       <button
                         key={t}
+                        id={`positions-tab-${t}`}
+                        role="tab"
+                        aria-selected={activeTab === t}
+                        aria-controls={`positions-panel-${t}`}
+                        tabIndex={activeTab === t ? 0 : -1}
                         className={`tab ${activeTab === t ? "active" : ""}`}
                         onClick={() => setActiveTab(t)}
                       >
@@ -610,6 +630,12 @@ export default function PrecisionFintech({
                   </div>
                 </div>
 
+                <div
+                  className="table-scroll"
+                  role="tabpanel"
+                  id={`positions-panel-${activeTab}`}
+                  aria-labelledby={`positions-tab-${activeTab}`}
+                >
                 <table style={{ width: "100%", borderCollapse: "collapse" }}>
                   <thead>
                     <tr style={{ borderBottom: "1px solid #111" }}>
@@ -738,11 +764,12 @@ export default function PrecisionFintech({
                     )}
                   </tbody>
                 </table>
+                </div>
               </div>
             </div>
 
             {/* Right column */}
-            <div className="flex flex-col gap-4">
+            <div className="flex min-w-0 flex-col gap-4">
               {/* Quick trade */}
               <div className="glass-mint" style={{ padding: 24 }}>
                 <div
@@ -989,6 +1016,8 @@ export default function PrecisionFintech({
             borderTop: "1px solid #0f0f0f",
             padding: "16px 32px",
             display: "flex",
+            flexWrap: "wrap",
+            gap: 8,
             justifyContent: "space-between",
             alignItems: "center",
           }}

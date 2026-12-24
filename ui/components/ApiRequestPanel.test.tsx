@@ -158,6 +158,26 @@ describe('ApiRequestPanel', () => {
       const curlSection = container.querySelector('.curl-section');
       expect(curlSection?.textContent).not.toContain('-d');
     });
+
+    it('toggles the cURL preview between expanded and collapsed states', () => {
+      const { container } = render(
+        <ApiRequestPanel endpoint={mockEndpoint} method="GET" />
+      );
+
+      const toggle = screen.getByRole('button', { name: /curl preview/i });
+      expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      expect(container.querySelector('.curl-section')).toBeInTheDocument();
+
+      fireEvent.click(toggle);
+
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(container.querySelector('.curl-section')).not.toBeInTheDocument();
+
+      fireEvent.click(toggle);
+
+      expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      expect(container.querySelector('.curl-section')).toBeInTheDocument();
+    });
   });
 
   describe('Copy to Clipboard', () => {
@@ -217,6 +237,35 @@ describe('ApiRequestPanel', () => {
         const callArg = (navigator.clipboard.writeText as jest.Mock).mock.calls[0][0];
         expect(callArg).toContain('curl -X POST');
       });
+    });
+
+    it('redacts secret header values when copying the cURL command', async () => {
+      const syntheticToken = ['test', 'token', 'value'].join('-');
+      const syntheticApiKey = ['test', 'api', 'key'].join('-');
+      const headers = {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${syntheticToken}`,
+        'X-API-Key': syntheticApiKey,
+      };
+      render(
+        <ApiRequestPanel
+          endpoint={mockEndpoint}
+          method="POST"
+          headers={headers}
+        />
+      );
+
+      const curlCopyButton = screen.getAllByRole('button').pop();
+      fireEvent.click(curlCopyButton!);
+
+      await waitFor(() => {
+        expect(navigator.clipboard.writeText).toHaveBeenCalled();
+      });
+
+      const callArg = (navigator.clipboard.writeText as jest.Mock).mock.calls[0][0];
+      expect(callArg).toContain('Content-Type: application/json');
+      expect(callArg).not.toContain(syntheticToken);
+      expect(callArg).not.toContain(syntheticApiKey);
     });
 
     it('shows checkmark after successful copy', async () => {

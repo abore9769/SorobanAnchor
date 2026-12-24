@@ -2,6 +2,12 @@
 # diff_api_snapshot.sh — Compare two API contract snapshots.
 # Usage: ./scripts/diff_api_snapshot.sh <old.json> <new.json>
 #
+# Output sections (only non-empty sections are printed):
+#   Removed items  (BREAKING)      — "- name"
+#   Changed items                  — "~ name: field old → new"
+#                                    a changed `kind` is BREAKING; doc-only changes are not
+#   Added items    (non-breaking)  — "+ name"
+#
 # Exit code 0 = no breaking changes detected
 # Exit code 1 = breaking changes detected (removed or changed items)
 
@@ -26,6 +32,23 @@ NEW_NAMES=$(jq -r '.[].name' "$NEW" | sort)
 REMOVED=$(comm -23 <(printf '%s\n' "$OLD_NAMES") <(printf '%s\n' "$NEW_NAMES"))
 ADDED=$(comm -13 <(printf '%s\n' "$OLD_NAMES") <(printf '%s\n' "$NEW_NAMES"))
 
+# Field-level changes for items present in both snapshots, one per line:
+#   <name>\t<field>\t<old>\t<new>
+# `id` is excluded: rustdoc ids are not stable between builds. Doc text is
+# reported as changed without dumping its (possibly multi-line) contents.
+CHANGED=$(jq -rn --slurpfile o "$OLD" --slurpfile n "$NEW" '
+  def by_name: map(select(.name != null) | {key: .name, value: .}) | from_entries;
+  ($o[0] | by_name) as $om
+  | ($n[0] | by_name) as $nm
+  | $om | keys[] as $k
+  | select($nm | has($k))
+  | $om[$k] as $a | $nm[$k] as $b
+  | ($a + $b | keys[]) as $f
+  | select($f != "id" and $f != "name" and $a[$f] != $b[$f])
+  | if $f == "docs" then "\($k)\t\($f)\t(updated)\t"
+    else "\($k)\t\($f)\t\($a[$f] | tojson)\t\($b[$f] | tojson)" end
+')
+
 BREAKING=false
 
 echo "=== API diff: $(basename "$OLD") → $(basename "$NEW") ==="
@@ -40,6 +63,21 @@ if [[ -n "$REMOVED" ]]; then
   echo ""
 fi
 
+CHANGED_COUNT=0
+if [[ -n "$CHANGED" ]]; then
+  echo "### Changed items"
+  while IFS=$'\t' read -r name field old new; do
+    CHANGED_COUNT=$((CHANGED_COUNT + 1))
+    if [[ "$field" == "docs" ]]; then
+      echo "  ~ $name: docs updated (non-breaking)"
+    else
+      echo "  ~ $name: $field $old → $new (BREAKING)"
+      BREAKING=true
+    fi
+  done <<< "$CHANGED"
+  echo ""
+fi
+
 if [[ -n "$ADDED" ]]; then
   echo "### Added items (non-breaking)"
   while IFS= read -r name; do
@@ -48,9 +86,12 @@ if [[ -n "$ADDED" ]]; then
   echo ""
 fi
 
-if [[ "$REMOVED" == "" && "$ADDED" == "" ]]; then
+if [[ "$REMOVED" == "" && "$ADDED" == "" && "$CHANGED" == "" ]]; then
   echo "No public API surface changes detected."
 fi
+
+count() { [[ -n "$1" ]] && printf '%s\n' "$1" | wc -l | tr -d ' ' || echo 0; }
+echo "Summary: $(count "$REMOVED") removed, ${CHANGED_COUNT} changed, $(count "$ADDED") added"
 
 if $BREAKING; then
   echo ""

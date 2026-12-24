@@ -119,6 +119,7 @@ reference.
 | [credential-lifecycle.md](credential-lifecycle.md) | Credential storage operations, including destructive ones |
 | [proxy-and-credentials.md](proxy-and-credentials.md) | Proxy credential configuration (focused tests: [tests/outbound_proxy_credentials_tests.rs](../tests/outbound_proxy_credentials_tests.rs)) |
 | [secret-file-encryption.md](secret-file-encryption.md) | Encrypting secret files at rest |
+| [webhook-signatures.md](webhook-signatures.md) | Webhook and request signing: signed bytes, `X-Anchor-Signature` format, key rules, and verification results |
 
 ## Planning
 

@@ -28,6 +28,12 @@ export interface CopyToClipboardResult {
    * Whether the copy operation is currently showing success state
    */
   isCopied: boolean;
+
+  /**
+   * Screen-reader friendly announcement describing the last copy result
+   * (e.g. "Copied to clipboard" or "Copy failed"). Null when no result yet.
+   */
+  announcement: string | null;
   
   /**
    * Copy text to clipboard
@@ -63,6 +69,7 @@ export function useCopyToClipboard(
 
   const [copiedText, setCopiedText] = useState<string | null>(null);
   const [isCopied, setIsCopied] = useState(false);
+  const [announcement, setAnnouncement] = useState<string | null>(null);
 
   const copy = useCallback(
     async (text: string): Promise<boolean> => {
@@ -70,6 +77,7 @@ export function useCopyToClipboard(
       if (!navigator?.clipboard) {
         const error = new Error('Clipboard API not available');
         console.error('Copy failed:', error);
+        setAnnouncement('Copy failed');
         onError?.(error);
         return false;
       }
@@ -78,6 +86,7 @@ export function useCopyToClipboard(
         await navigator.clipboard.writeText(text);
         setCopiedText(text);
         setIsCopied(true);
+        setAnnouncement('Copied to clipboard');
         onSuccess?.();
 
         // Reset copied state after duration
@@ -89,6 +98,7 @@ export function useCopyToClipboard(
       } catch (err) {
         const error = err instanceof Error ? err : new Error('Failed to copy');
         console.error('Copy failed:', error);
+        setAnnouncement('Copy failed');
         onError?.(error);
         return false;
       }
@@ -99,11 +109,13 @@ export function useCopyToClipboard(
   const reset = useCallback(() => {
     setCopiedText(null);
     setIsCopied(false);
+    setAnnouncement(null);
   }, []);
 
   return {
     copiedText,
     isCopied,
+    announcement,
     copy,
     reset,
   };
