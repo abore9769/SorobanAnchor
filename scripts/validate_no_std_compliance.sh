@@ -86,7 +86,8 @@ check_no_std_declaration() {
     print_section "1. Library no_std Declaration"
 
     cd "$PROJECT_ROOT"
-    if grep -q "^#!\[no_std\]" src/lib.rs; then
+    if grep -Fqx '#![no_std]' src/lib.rs || \
+        grep -Fqx '#![cfg_attr(not(feature = "std"), no_std)]' src/lib.rs; then
         print_pass "Library correctly marked #![no_std]"
     else
         print_fail "Library not marked #![no_std]"
@@ -187,6 +188,8 @@ check_no_std_compilation() {
 
     cd "$PROJECT_ROOT"
 
+    check_no_std_dependency_graph || return 1
+
     print_info "Testing no_std library build..."
     if cargo build --release --lib --no-default-features 2>&1 | grep -q "Finished"; then
         print_pass "no_std library compiles successfully"
@@ -215,6 +218,41 @@ check_time_dependencies() {
 }
 
 # 7. Check dependency declarations
+check_no_std_dependency_graph() {
+    local dependency_tree="${1:-}"
+
+    if [ -z "$dependency_tree" ]; then
+        if ! dependency_tree=$(cargo tree \
+            --target wasm32-unknown-unknown \
+            --no-default-features \
+            --features wasm \
+            --edges normal \
+            --prefix none \
+            --format '{p}' 2>&1); then
+            print_fail "Could not inspect the WASM no-std dependency graph"
+            printf '    %s\n' "$dependency_tree"
+            return 1
+        fi
+    fi
+
+    # These optional crates are enabled by the std feature in Cargo.toml.
+    local host_only_dependencies=(clap reqwest aes-gcm argon2 rpassword jsonschema)
+    local found_dependencies=()
+    local dependency
+    for dependency in "${host_only_dependencies[@]}"; do
+        if grep -Eq "^${dependency} v" <<< "$dependency_tree"; then
+            found_dependencies+=("$dependency")
+        fi
+    done
+
+    if [ "${#found_dependencies[@]}" -gt 0 ]; then
+        print_fail "Host-only dependencies found in WASM no-std graph: ${found_dependencies[*]}"
+        return 1
+    fi
+
+    print_pass "No host-only dependencies found in WASM no-std graph"
+}
+
 check_dependencies() {
     print_section "7. Dependency Analysis"
 
@@ -366,4 +404,6 @@ main() {
     fi
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi

@@ -32,9 +32,12 @@
 #   Pass --dry-run as an extra argument to print the commands that would be
 #   executed without actually signing anything.
 #
-# Exit codes:
-#   0  Signing completed successfully (or help was requested)
-#   1  Missing tarball, missing signing tool, or unknown signing backend
+# Verification example:
+#   ./scripts/sign_release.sh --verify-example
+#   Runs a self-contained sign-and-verify flow on a synthetic artifact using a
+#   throwaway key in a temporary directory. It never touches dist/ or your own
+#   keyring. The flow checks that a valid signature verifies and that a
+#   tampered artifact is rejected. Honours ANCHORKIT_SIGNING_BACKEND.
 
 set -euo pipefail
 
@@ -67,6 +70,7 @@ EOF
 
 # ── Argument parsing ──────────────────────────────────────────────────────────
 DRY_RUN=false
+VERIFY_EXAMPLE=false
 VERSION_ARG=""
 for arg in "$@"; do
   case "$arg" in
@@ -75,9 +79,93 @@ for arg in "$@"; do
       exit 0
       ;;
     --dry-run) DRY_RUN=true ;;
+    --verify-example) VERIFY_EXAMPLE=true ;;
     *) VERSION_ARG="$arg" ;;
   esac
 done
+
+# ── Synthetic sign-and-verify example ─────────────────────────────────────────
+# Uses a throwaway key and a synthetic artifact in a temp directory; no real
+# keys, identities or release files are involved.
+run_verify_example() {
+  local backend="${ANCHORKIT_SIGNING_BACKEND:-gpg}"
+  EXAMPLE_WORKDIR="$(mktemp -d)"
+  trap 'rm -rf "${EXAMPLE_WORKDIR}"' EXIT
+  local work="${EXAMPLE_WORKDIR}"
+
+  local artifact="${work}/anchorkit-0.0.0-example.tar.gz"
+
+  echo "=== SorobanAnchor Signing Verification Example ==="
+  echo "    Backend : ${backend}"
+  echo "    Workdir : ${work}"
+  echo ""
+
+  echo "[1/4] Creating synthetic artifact …"
+  echo "synthetic anchorkit example artifact" > "${work}/payload.txt"
+  tar -czf "${artifact}" -C "${work}" payload.txt
+  echo "      ${artifact}"
+
+  echo ""
+  echo "[2/4] Signing with a throwaway ${backend} key …"
+  local sig verify_cmd
+  case "${backend}" in
+    gpg)
+      if ! command -v gpg &>/dev/null; then
+        echo "ERROR: gpg not found."
+        exit 1
+      fi
+      export GNUPGHOME="${work}/gnupg"
+      mkdir -m 700 "${GNUPGHOME}"
+      gpg --batch --quiet --passphrase '' --quick-gen-key \
+        "AnchorKit Example Signer <signer@example.invalid>" default default never
+      sig="${artifact}.sig"
+      gpg --batch --quiet --armor --detach-sign -o "${sig}" "${artifact}"
+      verify_cmd=(gpg --batch --quiet --verify "${sig}" "${artifact}")
+      ;;
+    minisign)
+      if ! command -v minisign &>/dev/null; then
+        echo "ERROR: minisign not found. Install it from https://jedisct1.github.io/minisign/"
+        exit 1
+      fi
+      minisign -G -W -p "${work}/example.pub" -s "${work}/example.key" >/dev/null
+      sig="${artifact}.minisig"
+      minisign -S -m "${artifact}" -s "${work}/example.key" >/dev/null
+      verify_cmd=(minisign -V -q -m "${artifact}" -p "${work}/example.pub")
+      ;;
+    *)
+      echo "ERROR: Unknown signing backend '${backend}'. Set ANCHORKIT_SIGNING_BACKEND to 'gpg' or 'minisign'."
+      exit 1
+      ;;
+  esac
+  echo "      ${sig}"
+
+  echo ""
+  echo "[3/4] Verifying untouched artifact (expect success) …"
+  if "${verify_cmd[@]}" >/dev/null 2>&1; then
+    echo "      ✓ Signature valid"
+  else
+    echo "      ✗ Signature did not verify"
+    exit 1
+  fi
+
+  echo ""
+  echo "[4/4] Verifying tampered artifact (expect failure) …"
+  echo "tampered" >> "${artifact}"
+  if "${verify_cmd[@]}" >/dev/null 2>&1; then
+    echo "      ✗ Tampered artifact was accepted"
+    exit 1
+  else
+    echo "      ✓ Tampered artifact rejected"
+  fi
+
+  echo ""
+  echo "=== Verification example passed ==="
+  exit 0
+}
+
+if [[ "$VERIFY_EXAMPLE" == "true" ]]; then
+  run_verify_example
+fi
 
 # ── Resolve version ───────────────────────────────────────────────────────────
 CARGO_VERSION=$(grep '^version' Cargo.toml | head -1 | sed 's/.*= *"\(.*\)"/\1/')

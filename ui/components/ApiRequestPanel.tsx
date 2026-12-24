@@ -21,14 +21,29 @@ export const ApiRequestPanel: React.FC<ApiRequestPanelProps> = ({
   error,
 }) => {
   const [copiedSection, setCopiedSection] = useState<string | null>(null);
+  const [isCurlExpanded, setIsCurlExpanded] = useState(false);
 
   const formatJson = (data: any): string => {
     if (typeof data === 'string') return data;
     return JSON.stringify(data, null, 2);
   };
 
+  const REDACTED_VALUE = '[REDACTED]';
+  const SENSITIVE_HEADER_PATTERN =
+    /^(authorization|proxy-authorization|api[-_]?key|x[-_]?api[-_]?key|x[-_]?auth[-_]?token|access[-_]?token|secret[-_]?key)$/i;
+
+  const isSensitiveHeader = (key: string): boolean => SENSITIVE_HEADER_PATTERN.test(key.trim());
+
+  const sanitizeHeaders = (input: Record<string, string>): Record<string, string> => {
+    const sanitized: Record<string, string> = {};
+    Object.entries(input).forEach(([key, value]) => {
+      sanitized[key] = isSensitiveHeader(key) ? REDACTED_VALUE : value;
+    });
+    return sanitized;
+  };
+
   const generateCurl = (): string => {
-    const headerFlags = Object.entries(headers)
+    const headerFlags = Object.entries(sanitizeHeaders(headers))
       .map(([key, value]) => `-H "${key}: ${value}"`)
       .join(' \\\n  ');
 
@@ -52,7 +67,7 @@ export const ApiRequestPanel: React.FC<ApiRequestPanelProps> = ({
       setCopiedSection(section);
       setTimeout(() => setCopiedSection(null), 2000);
     } catch (err) {
-      console.error('Failed to copy:', err);
+      console.error('Failed to copy:', err instanceof Error ? err.message : 'unknown error');
     }
   };
 
@@ -143,10 +158,23 @@ export const ApiRequestPanel: React.FC<ApiRequestPanelProps> = ({
       <div className="panel-section curl-section">
         <div className="section-header">
           <h3>cURL Command</h3>
+          <button
+            type="button"
+            className="preview-toggle"
+            onClick={() => setIsCurlExpanded((prev) => !prev)}
+            aria-expanded={isCurlExpanded}
+            aria-controls="curl-command-preview"
+            aria-label={isCurlExpanded ? 'Collapse cURL command preview' : 'Expand cURL command preview'}
+          >
+            {isCurlExpanded ? 'Collapse' : 'Expand'}
+          </button>
           <CopyButton text={generateCurl()} section="curl" label="cURL command" />
         </div>
         <div className="section-content">
-          <pre className="code-block curl-block">
+          <pre
+            id="curl-command-preview"
+            className={`code-block curl-block${isCurlExpanded ? ' expanded' : ' collapsed'}`}
+          >
             <code>{generateCurl()}</code>
           </pre>
         </div>

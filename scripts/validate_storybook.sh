@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Storybook asset validation
-# Checks that every HTML page in storybook/ is well-formed and that all
-# internal href/src links resolve to existing files.
+# Checks that every HTML page in storybook/ is well-formed, that internal
+# page links resolve, and that every relative href/src asset reference
+# (stylesheets, scripts, images) points at an existing file.
 #
 # Usage:
 #   bash scripts/validate_storybook.sh
@@ -112,28 +113,44 @@ for html_file in "$STORYBOOK_DIR"/*.html; do
 done
 echo ""
 
-# ── 3. Check internal href links resolve ──────────────────────────────────────
-echo "3. Checking internal links..."
+# ── 3. Check internal links and asset references resolve ─────────────────────
+echo "3. Checking internal links and asset references..."
 
 BROKEN=0
 for html_file in "$STORYBOOK_DIR"/*.html; do
     name=$(basename "$html_file")
-    # Extract href="*.html" values (relative links only, skip http/https/#)
-    while IFS= read -r raw_link; do
-        # Strip surrounding href=" and trailing "
-        link=$(echo "$raw_link" | sed 's/^href="//;s/"$//')
-        target="$STORYBOOK_DIR/$link"
-        if [ ! -f "$target" ]; then
-            echo -e "   ${RED}✗${NC} $name → $link (broken)"
-            ((BROKEN++))
-            ((FAIL++))
+    # Extract every href/src value (double- or single-quoted)
+    while IFS= read -r raw_ref; do
+        # Strip attribute name and surrounding quotes
+        ref=$(echo "$raw_ref" | sed -E "s/^(href|src)=[\"']//;s/[\"']$//")
+        # Skip external URLs, in-page anchors and inline/scripted values
+        case "$ref" in
+            ""|\#*|http:*|https:*|//*|data:*|mailto:*|tel:*|javascript:*) continue ;;
+        esac
+        # Drop query string and fragment before resolving the path
+        path_part="${ref%%#*}"
+        path_part="${path_part%%\?*}"
+        [ -z "$path_part" ] && continue
+        if [[ "$path_part" == /* ]]; then
+            # Absolute paths are reported as warnings in section 4
+            continue
         fi
-    done < <(grep -oE 'href="[^"#][^"]*\.html"' "$html_file" 2>/dev/null || true)
+        target="$STORYBOOK_DIR/$path_part"
+        if [ ! -e "$target" ]; then
+            case "$raw_ref" in
+                src=*) kind="missing asset" ;;
+                *)     kind="broken link" ;;
+            esac
+            echo -e "   ${RED}✗${NC} $name → $ref ($kind)"
+            BROKEN=$((BROKEN + 1))
+            FAIL=$((FAIL + 1))
+        fi
+    done < <(grep -oE "(href|src)=(\"[^\"]*\"|'[^']*')" "$html_file" 2>/dev/null || true)
 done
 
 if [ "$BROKEN" -eq 0 ]; then
-    echo -e "   ${GREEN}✓${NC} All internal links resolve"
-    ((PASS++))
+    echo -e "   ${GREEN}✓${NC} All internal links and asset references resolve"
+    PASS=$((PASS + 1))
 fi
 echo ""
 

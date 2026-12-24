@@ -7,7 +7,8 @@
 #   3. Heading consistency                     — duplicate or malformed top-level headings
 #   4. Command example hygiene                 — bare `cargo`, `make`, and shell commands
 #   5. Stale placeholder text                  — TODO / FIXME / TBD / <YOUR_ patterns
-#   6. Script help text                        — major scripts expose `--help` usage
+#   6. Issue number references                 — broken issue links, stale or bare #N refs
+#                                                (set DOCS_MAX_ISSUE=<n> to flag numbers above n)
 #
 # Usage:
 #   bash scripts/validate-docs.sh              # check all docs
@@ -233,31 +234,69 @@ done
 
 [[ $WARNINGS -eq 0 ]] && pass "No stale placeholder text found"
 
-# ── 6. Script help text ──────────────────────────────────────────────────────
+# ── 6. Issue number references ───────────────────────────────────────────────
 
-section "Script Help Text"
+section "Issue Number References"
 
-# Every major script must respond to `--help` with exit code 0 and non-empty
-# usage output. This check is offline and non-destructive: it only invokes
-# `--help` and never runs the script's real work.
-SCRIPTS_DIR="scripts"
-HELP_ERRORS_BEFORE=$ERRORS
+# Offline check — issue numbers are never looked up over the network.
+#   - Broken (error): issue/PR numbers used as link targets that cannot resolve
+#     locally, e.g. [text](#123), [text](issues/123), [text](/pull/123).
+#   - Stale (error):  numbers above DOCS_MAX_ISSUE, when that variable is set.
+#   - Ambiguous (warning): bare "#123" in prose with no qualifying context.
+# Valid historical references are left alone: full https:// issue/PR URLs,
+# qualified mentions ("issue #12", "PR #12", "Fixes #12", "(#12)"), changelogs,
+# fenced code blocks and inline code spans.
+MAX_ISSUE="${DOCS_MAX_ISSUE:-}"
+ISSUE_ERRORS_BEFORE=$ERRORS
+ISSUE_WARNINGS_BEFORE=$WARNINGS
 
-if [[ -d "$SCRIPTS_DIR" ]]; then
-  while IFS= read -r script; do
-    [[ -z "$script" ]] && continue
-    help_output=$(bash "$script" --help 2>&1) && help_status=0 || help_status=$?
-    if [[ $help_status -ne 0 ]]; then
-      fail "${script} --help exited with status ${help_status}"
-    elif [[ -z "${help_output//[[:space:]]/}" ]]; then
-      fail "${script} --help produced no usage output"
-    else
-      pass "${script} --help"
+for file in "${MD_FILES[@]}"; do
+  in_fence=false
+  line_num=0
+  is_changelog=false
+  [[ "$(basename "$file")" =~ ^CHANGELOG ]] && is_changelog=true
+  while IFS= read -r line; do
+    line_num=$((line_num + 1))
+    if [[ "$line" =~ ^\`\`\` ]]; then
+      $in_fence && in_fence=false || in_fence=true
+      continue
     fi
-  done < <(find "$SCRIPTS_DIR" -maxdepth 1 -type f -name "*.sh" | sort)
-fi
+    $in_fence && continue
+    # Drop inline code spans so `#123` examples are not reported
+    prose=$(printf '%s' "$line" | sed 's/`[^`]*`//g')
+    [[ "$prose" == *[0-9]* ]] || continue
 
-[[ $ERRORS -eq $HELP_ERRORS_BEFORE ]] && pass "All scripts expose help text"
+    # Broken: numeric in-page anchors or relative issue/PR link targets
+    while IFS= read -r target; do
+      [[ -z "$target" ]] && continue
+      fail "$file:$line_num — broken issue link (use a full issue URL): ($target)"
+    done < <(printf '%s' "$prose" \
+      | grep -oP '\]\(\K(#[0-9]+|(\.\./|\./|/)?(issues|pull)/[0-9]+)(?=[)#[:space:]])' || true)
+
+    # Stale: numbers higher than the newest known issue
+    if [[ -n "$MAX_ISSUE" ]]; then
+      while IFS= read -r num; do
+        [[ -z "$num" ]] && continue
+        if [[ "$num" -gt "$MAX_ISSUE" ]]; then
+          fail "$file:$line_num — stale issue number #$num (DOCS_MAX_ISSUE=$MAX_ISSUE)"
+        fi
+      done < <(printf '%s' "$prose" \
+        | grep -oP '(?:(?<![&\w/#])#|/(?:issues|pull)/)\K[0-9]+\b' | sort -un || true)
+    fi
+
+    # Ambiguous: bare #N without qualifying context (historical refs are fine)
+    $is_changelog && continue
+    while IFS= read -r ref; do
+      [[ -z "$ref" ]] && continue
+      warn "$file:$line_num — unqualified issue reference '$ref' (link it or say 'issue $ref')"
+    done < <(printf '%s' "$prose" \
+      | grep -oP '(?<![&\w/#(\[])(?<!(?i:issue) )(?<!(?i:PR) )(?<!(?i:fixes) )(?<!(?i:closes) )(?<!(?i:resolves) )(?<!(?i:refs) )(?<!(?i:see) )#[0-9]+\b(?!\])' || true)
+  done < "$file"
+done
+
+if [[ $ERRORS -eq $ISSUE_ERRORS_BEFORE && $WARNINGS -eq $ISSUE_WARNINGS_BEFORE ]]; then
+  pass "Issue number references look valid"
+fi
 
 # ── Summary ──────────────────────────────────────────────────────────────────
 

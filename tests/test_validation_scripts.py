@@ -5,6 +5,7 @@ This module provides integration tests that execute the validation scripts
 in controlled temporary environments and verifies their behavior.
 """
 
+import hashlib
 import json
 import os
 import subprocess
@@ -612,8 +613,264 @@ class TestValidateDocsLinkCheck:
             )
 
 
+class TestValidateNoStdComplianceScript:
+    """Tests for the no-std validator and dependency graph."""
+
+    def test_accepts_conditional_no_std_attribute(self):
+        """The validator recognizes the project's conditional no_std declaration."""
+        script_path = SCRIPT_DIR / "validate_no_std_compliance.sh"
+        result = subprocess.run(
+            [
+                "bash",
+                "-c",
+                'source "$1"; check_no_std_declaration',
+                "_",
+                str(script_path),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "Library correctly marked #![no_std]" in result.stdout
+
+    @staticmethod
+    def _run_dependency_check(dependency_tree: str) -> subprocess.CompletedProcess[str]:
+        script_path = SCRIPT_DIR / "validate_no_std_compliance.sh"
+        return subprocess.run(
+            [
+                "bash",
+                "-c",
+                'source "$1"; check_no_std_dependency_graph "$2"',
+                "_",
+                str(script_path),
+                dependency_tree,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+
+    def test_accepts_graph_without_host_only_dependencies(self):
+        """Portable runtime dependencies pass the no-std graph check."""
+        dependency_tree = "anchorkit v0.1.0\nsoroban-sdk v21.7.7\nserde v1.0.0"
+
+        result = self._run_dependency_check(dependency_tree)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "No host-only dependencies found" in result.stdout
+
+    def test_reports_host_only_dependency_in_graph(self):
+        """A host-only crate in the graph fails and is named in the output."""
+        dependency_tree = "anchorkit v0.1.0\nreqwest v0.12.0\nserde v1.0.0"
+
+        result = self._run_dependency_check(dependency_tree)
+
+        assert result.returncode != 0
+        assert "Host-only dependencies found" in result.stdout
+        assert "reqwest" in result.stdout
+
+
+class TestPackageReleaseNaming:
+    """Tests for matching Windows release names to the Unix convention."""
+
+    def test_windows_archive_and_checksum_use_unix_tarball_names(self):
+        windows_script = (SCRIPT_DIR / "package_release.ps1").read_text(
+            encoding="utf-8"
+        )
+        unix_script = (SCRIPT_DIR / "package_release.sh").read_text(encoding="utf-8")
+
+        assert 'TARBALL="${DIST_DIR}/anchorkit-${VERSION}.tar.gz"' in unix_script
+        assert '$Tarball    = "$DistDir\\anchorkit-$Version.tar.gz"' in windows_script
+        assert 'tar -czf $Tarball -C $DistDir "anchorkit-$Version"' in windows_script
+        assert (
+            '"$hash  anchorkit-$Version.tar.gz`n"' in windows_script
+        )
+        assert (
+            "[System.Text.Encoding]::ASCII" in windows_script
+            and "[System.IO.File]::WriteAllText(" in windows_script
+        )
+        assert ".zip" not in windows_script
+
+
+class TestValidateBundleManifest:
+    """Tests that bundle files and hashes match CHECKSUMS.sha256."""
+
+    @staticmethod
+    def _create_bundle(root: Path) -> Path:
+        bundle = root / "anchorkit-test"
+        (bundle / "configs").mkdir(parents=True)
+        (bundle / "docs").mkdir()
+        (bundle / "schemas").mkdir()
+
+        files = {
+            "anchorkit": b"synthetic cli fixture\n",
+            "anchorkit.wasm": b"\x00asm\x01\x00\x00\x00",
+            "VERSION": b"test\n",
+            "README.md": b"Synthetic bundle fixture\n",
+            "LICENSE": b"Synthetic license fixture\n",
+            "schemas/config_schema.json": b"{}\n",
+            "configs/fiat-on-off-ramp.json": b"{}\n",
+            "configs/remittance-anchor.json": b"{}\n",
+            "configs/stablecoin-issuer.json": b"{}\n",
+            "docs/error-codes.md": b"# Synthetic error codes\n",
+        }
+        for relative_path, contents in files.items():
+            (bundle / relative_path).write_bytes(contents)
+        (bundle / "anchorkit").chmod(0o755)
+
+        manifest = "".join(
+            f"{hashlib.sha256(path.read_bytes()).hexdigest()}  "
+            f"{path.relative_to(bundle).as_posix()}\n"
+            for path in sorted(bundle.rglob("*"))
+            if path.is_file() and path.name != "CHECKSUMS.sha256"
+        )
+        (bundle / "CHECKSUMS.sha256").write_text(manifest, encoding="ascii")
+        return bundle
+
+    @staticmethod
+    def _validate_bundle(bundle: Path) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["bash", str(SCRIPT_DIR / "validate_bundle.sh"), str(bundle)],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+
+    def test_accepts_matching_manifest_in_tarball(self, tmp_path: Path):
+        bundle = self._create_bundle(tmp_path)
+        tarball = tmp_path / "anchorkit-test.tar.gz"
+        subprocess.run(
+            ["tar", "-czf", str(tarball), "-C", str(tmp_path), bundle.name],
+            check=True,
+        )
+
+        result = self._validate_bundle(tarball)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "Checksum manifest matches bundle files and hashes" in result.stdout
+
+    def test_accepts_matching_bundle_manifest(self, tmp_path: Path):
+        bundle = self._create_bundle(tmp_path)
+
+        result = self._validate_bundle(bundle)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "Checksum manifest matches bundle files and hashes" in result.stdout
+
+    @pytest.mark.parametrize(
+        ("mutation", "expected_path"),
+        [
+            ("extra", "unexpected.txt"),
+            ("extra", "docs/CHECKSUMS.sha256"),
+            ("modified", "README.md"),
+        ],
+    )
+    def test_rejects_bundle_manifest_diff(
+        self, tmp_path: Path, mutation: str, expected_path: str
+    ):
+        bundle = self._create_bundle(tmp_path)
+        if mutation == "extra":
+            unexpected_file = bundle / expected_path
+            unexpected_file.parent.mkdir(parents=True, exist_ok=True)
+            unexpected_file.write_text("unlisted fixture\n", encoding="ascii")
+        else:
+            (bundle / expected_path).write_text("modified fixture\n", encoding="ascii")
+
+        result = self._validate_bundle(bundle)
+
+        assert result.returncode != 0
+        assert "Checksum manifest differs from bundle files or hashes" in result.stdout
+        assert expected_path in result.stdout
+
+
 class TestValidateWasmBuildScript:
-    """Tests for validate_wasm_build.sh optional environment variable handling."""
+    """Tests for validate_wasm_build.sh behavior."""
+
+    @staticmethod
+    def _encode_uleb128(value: int) -> bytes:
+        encoded = bytearray()
+        while value >= 0x80:
+            encoded.append((value & 0x7f) | 0x80)
+            value >>= 7
+        encoded.append(value)
+        return bytes(encoded)
+
+    @classmethod
+    def _wasm_with_exports(cls, exports: list[tuple[str, int]]) -> bytes:
+        payload = bytearray(cls._encode_uleb128(len(exports)))
+        for name, kind in exports:
+            encoded_name = name.encode("utf-8")
+            payload.extend(cls._encode_uleb128(len(encoded_name)))
+            payload.extend(encoded_name)
+            payload.append(kind)
+            payload.extend(cls._encode_uleb128(0))
+        return (
+            b"\x00asm\x01\x00\x00\x00"
+            + b"\x07"
+            + cls._encode_uleb128(len(payload))
+            + payload
+        )
+
+    @staticmethod
+    def _run_export_validation(wasm_file: Path) -> subprocess.CompletedProcess[str]:
+        script_path = SCRIPT_DIR / "validate_wasm_build.sh"
+        return subprocess.run(
+            [
+                "bash",
+                "-c",
+                'source "$1"; validate_wasm_exports "$2"',
+                "_",
+                str(script_path),
+                str(wasm_file),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+
+    def test_accepts_soroban_exports(self):
+        """The known Soroban exports pass the allowlist check."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            wasm_file = Path(tmpdir) / "valid.wasm"
+            wasm_file.write_bytes(
+                self._wasm_with_exports([("memory", 2), ("call", 0), ("verify", 0)])
+            )
+
+            result = self._run_export_validation(wasm_file)
+
+            assert result.returncode == 0, result.stdout + result.stderr
+            assert "WASM exports match allowlist" in result.stdout
+
+    def test_rejects_unexpected_export(self):
+        """An added export fails the allowlist check with its name in the output."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            wasm_file = Path(tmpdir) / "unexpected.wasm"
+            wasm_file.write_bytes(
+                self._wasm_with_exports(
+                    [("memory", 2), ("call", 0), ("debug_hook", 0)]
+                )
+            )
+
+            result = self._run_export_validation(wasm_file)
+
+            assert result.returncode != 0
+            assert "unexpected WASM exports: debug_hook" in result.stdout + result.stderr
+
+    def test_rejects_wasm_without_required_call_export(self):
+        """A module without the Soroban call entry point fails verification."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            wasm_file = Path(tmpdir) / "missing-call.wasm"
+            wasm_file.write_bytes(self._wasm_with_exports([("memory", 2)]))
+
+            result = self._run_export_validation(wasm_file)
+
+            assert result.returncode != 0
+            assert (
+                "required Soroban export 'call' is missing"
+                in result.stdout + result.stderr
+            )
 
     def test_runs_without_optional_source_date_epoch(self):
         """Script runs successfully when SOURCE_DATE_EPOCH is unset."""

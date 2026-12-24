@@ -22,31 +22,44 @@ function categorize(error: Error): ErrorCategory {
   return "unknown";
 }
 
-const CATEGORY_CONFIG: Record<ErrorCategory, { title: string; message: string; fundsMessage: string | null }> = {
+const CATEGORY_CONFIG: Record<
+  ErrorCategory,
+  { title: string; message: string; fundsMessage: string | null; recoveryGuidance: string }
+> = {
   network: {
     title: "Network Error",
     message: "A network error occurred. Please check your connection and try again.",
     fundsMessage: "Your funds are safe — no transaction was submitted.",
+    recoveryGuidance:
+      "A safe retry is possible: check your connection, then select Try again. If the error persists, reload the page or contact support.",
   },
   authentication: {
     title: "Authentication Error",
     message: "Your session has expired or your credentials are invalid. Please sign in again.",
     fundsMessage: "Your funds are safe — no transaction was submitted.",
+    recoveryGuidance:
+      "A safe retry is possible after signing in again. If you are still blocked, reload the page or contact support.",
   },
   contract: {
     title: "Contract Error",
     message: "An error occurred while communicating with the Stellar contract.",
     fundsMessage: null, // may have been submitted; show status link instead
+    recoveryGuidance:
+      "A transaction may already have been submitted, so avoid retrying blindly. Check the transaction status first, then reload the page or report the issue to support.",
   },
   validation: {
     title: "Validation Error",
     message: "The request data is invalid. Please review your inputs and try again.",
     fundsMessage: "Your funds are safe — no transaction was submitted.",
+    recoveryGuidance:
+      "A safe retry is possible once you correct your inputs. If the error persists, reload the page or contact support.",
   },
   unknown: {
     title: "Unexpected Error",
     message: "An unexpected error occurred. Please try again or contact support.",
     fundsMessage: "Your funds are safe — no transaction was submitted.",
+    recoveryGuidance:
+      "Try again first. If the error persists, reload the page or report the issue to support.",
   },
 };
 
@@ -155,6 +168,13 @@ export class AnchorErrorBoundary extends React.Component<AnchorErrorBoundaryProp
           </p>
         )}
 
+        <p
+          data-testid="recovery-guidance"
+          style={{ margin: "8px 0 0", fontSize: 13, color: "#7f1d1d" }}
+        >
+          {cfg.recoveryGuidance}
+        </p>
+
         {requestId && (
           <p style={{ margin: "8px 0 0", fontSize: 12, color: "#92400e" }}>
             Request ID: <code style={{ userSelect: "all" }}>{requestId}</code>
@@ -202,6 +222,10 @@ export class AnchorErrorBoundary extends React.Component<AnchorErrorBoundaryProp
             Contact support
           </a>
         </div>
+
+        <p style={{ margin: "10px 0 0", fontSize: 12, color: "#7f1d1d" }}>
+          If retrying does not help, reload the page to reset the component state.
+        </p>
       </div>
     );
   }

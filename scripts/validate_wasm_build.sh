@@ -287,9 +287,112 @@ validate_output_metadata() {
     print_info "WASM artifact built: $BUILD_TIME"
 }
 
-# 8. Build configuration validation
+# 8. Verify exported WASM symbols
+validate_wasm_exports() {
+    print_section "8. WASM Export Allowlist"
+
+    local wasm_file="${1:-$PROJECT_ROOT/$WASM_OUT}"
+    if [ ! -f "$wasm_file" ]; then
+        print_info "Skipping export check: WASM artifact is missing"
+        return 0
+    fi
+
+    if ! command -v python3 >/dev/null 2>&1; then
+        print_fail "Python 3 is required to verify WASM exports"
+        return 1
+    fi
+
+    local exports
+    if ! exports=$(python3 - "$wasm_file" 2>&1 <<'PY'
+import sys
+
+path = sys.argv[1]
+allowed_kinds = {"call": 0, "verify": 0, "memory": 2}
+
+
+def read_u32(data, offset, end):
+    value = 0
+    for shift in range(0, 35, 7):
+        if offset >= end:
+            raise ValueError("truncated unsigned LEB128 value")
+        byte = data[offset]
+        offset += 1
+        value |= (byte & 0x7f) << shift
+        if byte < 0x80:
+            if shift == 28 and byte > 0x0f:
+                raise ValueError("unsigned LEB128 value exceeds 32 bits")
+            return value, offset
+    raise ValueError("unsigned LEB128 value exceeds 32 bits")
+
+
+try:
+    with open(path, "rb") as wasm:
+        data = wasm.read()
+    if data[:8] != b"\x00asm\x01\x00\x00\x00":
+        raise ValueError("invalid WASM magic or version")
+
+    offset = 8
+    exports = None
+    while offset < len(data):
+        section_id = data[offset]
+        offset += 1
+        section_size, offset = read_u32(data, offset, len(data))
+        section_end = offset + section_size
+        if section_end > len(data):
+            raise ValueError("truncated WASM section")
+        if section_id == 7:
+            if exports is not None:
+                raise ValueError("duplicate WASM export section")
+            count, cursor = read_u32(data, offset, section_end)
+            exports = {}
+            for _ in range(count):
+                name_size, cursor = read_u32(data, cursor, section_end)
+                name_end = cursor + name_size
+                if name_end >= section_end:
+                    raise ValueError("truncated WASM export name")
+                name = data[cursor:name_end].decode("utf-8")
+                cursor = name_end
+                kind = data[cursor]
+                cursor += 1
+                _, cursor = read_u32(data, cursor, section_end)
+                if name in exports:
+                    raise ValueError(f"duplicate WASM export: {name}")
+                exports[name] = kind
+            if cursor != section_end:
+                raise ValueError("unexpected data in WASM export section")
+        offset = section_end
+
+    if exports is None:
+        raise ValueError("WASM export section is missing")
+    if "call" not in exports:
+        raise ValueError("required Soroban export 'call' is missing")
+
+    unexpected = sorted(name for name in exports if name not in allowed_kinds)
+    wrong_kind = sorted(
+        name for name, kind in exports.items()
+        if name in allowed_kinds and kind != allowed_kinds[name]
+    )
+    if unexpected:
+        raise ValueError(f"unexpected WASM exports: {', '.join(unexpected)}")
+    if wrong_kind:
+        raise ValueError(f"WASM exports have unexpected kinds: {', '.join(wrong_kind)}")
+
+    print(", ".join(sorted(exports)))
+except (OSError, UnicodeDecodeError, ValueError, IndexError) as error:
+    print(f"WASM export verification error: {error}", file=sys.stderr)
+    sys.exit(1)
+PY
+    ); then
+        print_fail "WASM export allowlist verification failed"
+        printf '    %s\n' "$exports"
+        return 1
+    fi
+    print_pass "WASM exports match allowlist: $exports"
+}
+
+# 9. Build configuration validation
 validate_build_configuration() {
-    print_section "8. Build Configuration"
+    print_section "9. Build Configuration"
 
     cd "$PROJECT_ROOT"
 
@@ -391,6 +494,10 @@ main() {
         failed_any=1
     fi
 
+    if ! validate_wasm_exports; then
+        failed_any=1
+    fi
+
     validate_build_configuration
 
     # Summary
@@ -424,4 +531,6 @@ main() {
     fi
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi

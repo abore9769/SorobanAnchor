@@ -191,6 +191,50 @@ pub struct LogRecord {
     pub fields: Vec<(String, FieldValue)>,
 }
 
+const ALLOWED_LOG_FIELDS: &[&str] = &[
+    "anchor",
+    "attempt",
+    "attempts",
+    "attestor",
+    "capabilities_max_ttl_seconds",
+    "consecutive_errors",
+    "critical_count",
+    "dlq_depth",
+    "dlq_key",
+    "effective_ttl_seconds",
+    "endorsement_count",
+    "endorser",
+    "endpoint_url",
+    "environment",
+    "error",
+    "from",
+    "last_error",
+    "last_status",
+    "ledger",
+    "max_attempts",
+    "metadata_max_ttl_seconds",
+    "other_max_ttl_seconds",
+    "payload_bytes",
+    "poll_interval_ms",
+    "proposal_id",
+    "proposer",
+    "reason",
+    "requested_ttl_seconds",
+    "sep10_issuer",
+    "signed",
+    "span_id",
+    "status",
+    "stellar_tx_id",
+    "to",
+    "trace_id",
+    "transaction_id",
+    "url",
+];
+
+fn is_allowed_log_field(key: &str) -> bool {
+    ALLOWED_LOG_FIELDS.contains(&key)
+}
+
 /// Append `s` to `out` as a JSON string literal (with quotes and escapes).
 pub(crate) fn write_json_string(out: &mut String, s: &str) {
     out.push('"');
@@ -226,7 +270,12 @@ impl LogRecord {
         );
         write_json_string(&mut out, &self.event);
         out.push_str(",\"fields\":{");
-        for (i, (key, value)) in self.fields.iter().enumerate() {
+        for (i, (key, value)) in self
+            .fields
+            .iter()
+            .filter(|(key, _)| is_allowed_log_field(key))
+            .enumerate()
+        {
             if i > 0 {
                 out.push(',');
             }
@@ -342,6 +391,7 @@ impl StructuredLogger {
             event: event.to_string(),
             fields: fields
                 .iter()
+                .filter(|(key, _)| is_allowed_log_field(key))
                 .take(MAX_LOG_ATTRIBUTES)
                 .map(|(k, v)| (k.to_string(), v.clone()))
                 .collect(),
@@ -530,11 +580,11 @@ mod tests {
     #[test]
     fn message_newline_is_escaped_as_one_json_line() {
         let logger = StructuredLogger::new();
-        logger.info("stream.message", 2, &[("message", "before\nafter".into())]);
+        logger.info("txstatus.failed", 2, &[("reason", "before\nafter".into())]);
         let line = &logger.json_lines()[0];
         assert_eq!(line.matches('\n').count(), 0);
         assert!(
-            line.contains("\"message\":\"before\\nafter\""),
+            line.contains("\"reason\":\"before\\nafter\""),
             "serialized line was: {line}"
         );
     }
@@ -569,9 +619,9 @@ mod tests {
             .map(|i| {
                 (
                     if i == MAX_LOG_ATTRIBUTES {
-                        "overflow"
+                        "max_attempts"
                     } else {
-                        "field"
+                        "attempt"
                     },
                     (i as u64).into(),
                 )
@@ -581,7 +631,56 @@ mod tests {
         let record = &logger.records()[0];
         assert_eq!(record.fields.len(), MAX_LOG_ATTRIBUTES);
         assert_eq!(record.fields[0].1, FieldValue::U64(0));
-        assert!(record.field("overflow").is_none());
+        assert!(record.field("max_attempts").is_none());
+    }
+
+    #[test]
+    fn unapproved_fields_are_omitted_from_records_and_json() {
+        let logger = StructuredLogger::new();
+        logger.info(
+            "webhook.delivery_started",
+            1,
+            &[
+                ("endpoint_url", "https://example.com/hook".into()),
+                ("api_key", "synthetic-api-key".into()),
+                ("authorization", "synthetic-bearer-token".into()),
+                ("attempt", 1u32.into()),
+            ],
+        );
+
+        let record = &logger.records()[0];
+        assert_eq!(record.fields.len(), 2);
+        assert_eq!(
+            record.fields[0],
+            (
+                "endpoint_url".into(),
+                FieldValue::Str("https://example.com/hook".into())
+            )
+        );
+        assert_eq!(record.field("attempt"), Some(&FieldValue::U64(1)));
+        assert!(record.field("api_key").is_none());
+        assert!(record.field("authorization").is_none());
+
+        let line = &logger.json_lines()[0];
+        assert!(line.contains("\"endpoint_url\":\"https://example.com/hook\""));
+        assert!(line.contains("\"attempt\":1"));
+        assert!(!line.contains("synthetic-api-key"));
+        assert!(!line.contains("synthetic-bearer-token"));
+    }
+
+    #[test]
+    fn direct_record_serialization_omits_unapproved_fields() {
+        let record = LogRecord {
+            timestamp: 1,
+            seq: 0,
+            level: LogLevel::Info,
+            event: "test".into(),
+            fields: vec![("password".into(), "synthetic-secret".into())],
+        };
+
+        let line = record.to_json_line();
+        assert!(line.ends_with("\"fields\":{}}"));
+        assert!(!line.contains("synthetic-secret"));
     }
 
     #[test]

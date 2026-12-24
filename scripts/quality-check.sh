@@ -35,8 +35,39 @@ esac
 
 TARGET="${1:-all}"
 
+# Run a test command while streaming its output, and on failure print a concise
+# snapshot summary (referenced fixture paths + review/update command).
+run_tests_with_snapshot_summary() {
+    local output_file
+    output_file="$(mktemp)"
+    local status=0
+
+    "$@" 2>&1 | tee "$output_file" || status=$?
+
+    if [ "$status" -ne 0 ]; then
+        local fixtures
+        fixtures="$(grep -oE 'test_snapshots/[^"[:space:]]+\.json' "$output_file" | sort -u || true)"
+        if [ -n "$fixtures" ]; then
+            echo ""
+            echo "📸 Snapshot test failures detected. Review the following fixtures:"
+            while IFS= read -r fixture; do
+                echo "   - $fixture"
+            done <<< "$fixtures"
+            echo ""
+            echo "   Review/update snapshots with:"
+            echo "     cargo insta review"
+            echo "     cargo insta accept"
+            echo "   See docs/snapshot-testing.md for details."
+        fi
+    fi
+
+    rm -f "$output_file"
+    return "$status"
+}
+
 echo "🔍 Running quality checks for target: $TARGET"
 echo ""
+=======
 
 case "$TARGET" in
     all)
@@ -51,7 +82,7 @@ case "$TARGET" in
         echo ""
         
         echo "🧪 Running tests..."
-        cargo test
+        run_tests_with_snapshot_summary cargo test
         echo "✓ Tests OK"
         ;;
     
@@ -67,7 +98,7 @@ case "$TARGET" in
         echo ""
         
         echo "🧪 Running tests..."
-        cargo test
+        run_tests_with_snapshot_summary cargo test
         echo "✓ Tests OK"
         ;;
     
