@@ -248,6 +248,29 @@ Run with output:
 cargo test -- --nocapture
 ```
 
+## CI Cache Invalidation
+
+CI caches compiled dependencies and toolchain artifacts to speed up builds. Cached entries are only valid while their inputs are unchanged; when an input changes, the cache must be rebuilt.
+
+### When to rebuild
+
+Rebuild the cache when any of the following change:
+
+- **Rust toolchain** — `rust-toolchain.toml` or the pinned Rust version (including `rustup` channel updates)
+- **Rust dependencies** — `Cargo.toml` or `Cargo.lock`
+- **Node dependencies** — `package-lock.json`, `yarn.lock`, or `pnpm-lock.yaml`, or a change of package manager
+- **CI cache key inputs** — any file or variable hashed into the cache key (workflow files, build scripts, feature flags)
+
+If a cache key does not include one of these inputs, a stale cache may be restored. Update the cache key definition in the workflow so the input is part of the key.
+
+### Forcing a rebuild
+
+- **Bump the cache key** — change the key prefix or version suffix in the CI workflow (preferred, keeps the cache scoped and reviewable)
+- **Clear the cache** — delete the cached entry from the CI cache store, or re-run the job with cache restore disabled
+- **Locally** — remove `target/` and any package manager cache directory, then rebuild
+
+After forcing a rebuild, confirm the job completes and that the restored cache is populated on the next run.
+
 ## Configuration Files
 
 - **`rustfmt.toml`** — Formatting rules

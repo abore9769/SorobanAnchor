@@ -138,8 +138,10 @@ export const ApiRequestPanel: React.FC<ApiRequestPanelProps> = ({
               <div className="skeleton-line short"></div>
             </div>
           ) : error ? (
-            <div className="error-message">
-              <span className="error-icon">⚠️</span>
+            <div className="error-message" role="alert">
+              <span className="error-icon" aria-hidden="true" title="Error">
+                ⚠️
+              </span>
               <span>{error}</span>
             </div>
           ) : response ? (
