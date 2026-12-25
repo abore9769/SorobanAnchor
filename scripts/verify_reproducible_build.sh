@@ -6,6 +6,40 @@ set -euo pipefail
 
 WASM_TARGET=wasm32-unknown-unknown
 WASM_REL=target/$WASM_TARGET/release/anchorkit.wasm
+WASM_FEATURES="wasm"
+
+usage() {
+    cat <<'EOF'
+Usage: scripts/verify_reproducible_build.sh [OPTIONS]
+
+Verify that two fully isolated WASM builds produce identical SHA-256 digests
+and print a concise reproducible-build metadata report.
+
+Options:
+  -h, --help    Show this help message and exit
+
+Environment:
+  WASM_TARGET   Target triple to build (default: wasm32-unknown-unknown)
+
+Exit codes:
+  0  Builds are reproducible (or help was requested)
+  1  Toolchain missing, build failed, or output digests differ
+EOF
+}
+
+case "${1:-}" in
+    -h|--help)
+        usage
+        exit 0
+        ;;
+    "")
+        ;;
+    *)
+        echo "ERROR: Unknown option: $1" >&2
+        usage >&2
+        exit 1
+        ;;
+esac
 
 # ── Toolchain validation ──────────────────────────────────────────────────────
 TOOLCHAIN_FILE=""
@@ -49,7 +83,7 @@ build_wasm() {
         cargo build --release \
             --target "$WASM_TARGET" \
             --no-default-features \
-            --features wasm \
+            --features "$WASM_FEATURES" \
             2>&1
     )
     sha256sum "$dir/src/$WASM_REL" | awk '{print $1}'
@@ -62,6 +96,15 @@ echo "Build A: $HASH_A"
 
 HASH_B=$(build_wasm "$BUILD_DIR_B" "B")
 echo "Build B: $HASH_B"
+
+# ── Metadata report ───────────────────────────────────────────────────────────
+echo ""
+echo "=== Reproducible Build Metadata ==="
+echo "rustc: $(rustc --version 2>/dev/null || echo unknown)"
+echo "cargo: $(cargo --version 2>/dev/null || echo unknown)"
+echo "target: $WASM_TARGET"
+echo "features: --no-default-features --features $WASM_FEATURES"
+echo "sha256: $HASH_A"
 
 # ── Compare ───────────────────────────────────────────────────────────────────
 echo ""

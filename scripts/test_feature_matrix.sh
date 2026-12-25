@@ -11,11 +11,43 @@
 # Options:
 #   --quick : Run fast compilation checks only (no full test suites)
 #   --full  : Run complete tests for each combination (default)
+#   -h, --help : Show this help message and exit
+#
+# Exit codes:
+#   0 : All feature matrix checks passed (or help was requested)
+#   1 : One or more feature matrix checks failed
 
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+usage() {
+    cat <<'EOF'
+Usage: ./scripts/test_feature_matrix.sh [--quick|--full]
+
+Validate all supported AnchorKit feature-flag combinations.
+
+Options:
+  --quick      Run fast compilation checks only (no full test suites)
+  --full       Run complete tests for each combination (default)
+  -h, --help   Show this help message and exit
+
+Exit codes:
+  0  All feature matrix checks passed (or help was requested)
+  1  One or more feature matrix checks failed
+EOF
+}
+
+# Handle help before any other argument processing
+for arg in "$@"; do
+    case "$arg" in
+        -h|--help)
+            usage
+            exit 0
+            ;;
+    esac
+done
 
 cd "$PROJECT_ROOT"
 

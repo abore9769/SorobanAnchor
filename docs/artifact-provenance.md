@@ -186,6 +186,48 @@ Below is a synthetic example of a provenance record for `anchorkit-0.2.0.wasm`:
 
 ---
 
+## Artifact size reporting
+
+Release packaging (`scripts/package_release.sh`) reports the size of every
+packaged artifact and fails if any artifact exceeds the expected limit.
+
+### What is reported
+
+For each packaged artifact the script prints a line of the form:
+
+```
+artifact-size: <name> <bytes> bytes (limit: <limit> bytes)
+```
+
+The reported size is the on-disk byte count of the artifact file. When all
+artifacts are within the limit, the script exits `0`. If one or more artifacts
+exceed the limit, the script prints an `artifact-size: ... exceeds limit`
+message for each offending file and exits non-zero, so the release job fails
+clearly instead of publishing an oversized package.
+
+### Overriding the limit
+
+The default limit is defined in `scripts/package_release.sh`. Operators can
+override it for a single run by exporting `MAX_ARTIFACT_SIZE_BYTES` before
+invoking the script:
+
+```bash
+MAX_ARTIFACT_SIZE_BYTES=10485760 ./scripts/package_release.sh
+```
+
+The value is interpreted as a byte count. Keep overrides scoped to the
+individual run; do not commit raised limits without reviewing the reason.
+
+### Relationship to provenance
+
+Size reporting is a packaging-time check and is not stored in the provenance
+record described above. Provenance records document *what* was built and
+*from which inputs*; size reporting documents *how large* the packaged output
+is and guards against accidental bloat. Use both together when auditing a
+release.
+
+---
+
 ## Scope and limitations
 
 ### Provenance is self-attested

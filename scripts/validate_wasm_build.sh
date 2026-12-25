@@ -9,12 +9,16 @@
 # configuration mistakes early.
 #
 # Usage:
-#   ./scripts/validate_wasm_build.sh [--help|--verbose|--strict]
+#   ./scripts/validate_wasm_build.sh [-h|--help] [--verbose] [--strict]
 #
 # Options:
-#   --help      Show this help message
+#   -h, --help  Show this help message and exit
 #   --verbose   Print detailed validation output
 #   --strict    Fail on warnings (not just errors)
+#
+# Exit codes:
+#   0  Validation passed (or help was requested)
+#   1  Validation failed, or an invalid option was supplied
 
 set -euo pipefail
 
@@ -408,6 +412,27 @@ validate_build_configuration() {
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
+# Help
+# ─────────────────────────────────────────────────────────────────────────────
+
+show_help() {
+    cat <<EOF
+SorobanAnchor WASM Build Validation
+
+Usage: $0 [-h|--help] [--verbose] [--strict]
+
+Options:
+  -h, --help  Show this help message and exit
+  --verbose   Print detailed validation output
+  --strict    Fail on warnings (not just errors)
+
+Exit codes:
+  0  Validation passed (or help was requested)
+  1  Validation failed, or an invalid option was supplied
+EOF
+}
+
+# ─────────────────────────────────────────────────────────────────────────────
 # Main
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -415,15 +440,8 @@ main() {
     # Parse arguments
     while [[ $# -gt 0 ]]; do
         case "$1" in
-            --help)
-                echo "SorobanAnchor WASM Build Validation"
-                echo ""
-                echo "Usage: $0 [--help|--verbose|--strict]"
-                echo ""
-                echo "Options:"
-                echo "  --help      Show this help message"
-                echo "  --verbose   Print detailed validation output"
-                echo "  --strict    Fail on warnings (not just errors)"
+            -h|--help)
+                show_help
                 exit 0
                 ;;
             --verbose)
@@ -435,7 +453,8 @@ main() {
                 shift
                 ;;
             *)
-                echo "Unknown option: $1"
+                echo "Unknown option: $1" >&2
+                echo "Run '$0 --help' for usage." >&2
                 exit 1
                 ;;
         esac

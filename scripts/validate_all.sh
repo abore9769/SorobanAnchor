@@ -10,10 +10,48 @@ SCHEMA="$PROJECT_ROOT/config_schema.json"
 CONFIGS_DIR="$PROJECT_ROOT/configs"
 VALIDATOR_PY="$SCRIPT_DIR/validate_config_strict.py"
 FAILED=0
+OFFLINE="${OFFLINE:-0}"
 
 # ── helpers ────────────────────────────────────────────────────────────────────
 
+usage() {
+  cat <<'EOF'
+Usage: validate_all.sh [OPTIONS]
+
+Validate all AnchorKit config files against config_schema.json.
+
+Options:
+  -h, --help     Show this help message and exit
+      --offline  Offline-only mode: validate local files/artifacts only and
+                 skip any network-dependent steps (also enabled via OFFLINE=1)
+
+Exit codes:
+  0  All configs valid (or help displayed)
+  1  One or more configs failed validation, or a required tool/schema is missing
+EOF
+}
+
 die() { echo "❌ $*" >&2; exit 1; }
+
+# ── argument parsing ───────────────────────────────────────────────────────────
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --offline)
+      OFFLINE=1
+      ;;
+    *)
+      echo "❌ Unknown option: $1" >&2
+      usage >&2
+      exit 1
+      ;;
+  esac
+  shift
+done
 
 require_schema() {
   [ -f "$SCHEMA" ] || die "Schema not found: $SCHEMA"
@@ -74,7 +112,15 @@ require_schema
 
 echo "🔍 AnchorKit Config Validation"
 echo "Schema: $SCHEMA"
+if [ "$OFFLINE" = "1" ]; then
+  echo "Mode: offline (network-dependent checks skipped)"
+fi
 echo ""
+
+if [ "$OFFLINE" = "1" ]; then
+  echo "⏭️  Skipped (offline mode): network-dependent checks"
+  echo ""
+fi
 
 TMPFILES=()
 cleanup() { rm -f "${TMPFILES[@]}"; }

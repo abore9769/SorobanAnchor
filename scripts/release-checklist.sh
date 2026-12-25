@@ -19,9 +19,32 @@ info() { echo -e "${YELLOW}[INFO]${NC} $1"; }
 
 FAILURES=0
 
+usage() {
+    cat <<EOF
+Usage: $0 <version>
+
+Run the release checklist for SorobanAnchor.
+
+Arguments:
+  <version>   Release version to verify (e.g. 0.3.0)
+  -h, --help  Show this help message and exit
+
+Exit codes:
+  0  All checks passed (or help was requested)
+  1  One or more checks failed, or arguments were invalid
+
+Example:
+  $0 0.3.0
+EOF
+}
+
+if [[ $# -eq 1 && ( "$1" == "-h" || "$1" == "--help" ) ]]; then
+    usage
+    exit 0
+fi
+
 if [[ $# -lt 1 ]]; then
-    echo "Usage: $0 <version>"
-    echo "Example: $0 0.3.0"
+    usage >&2
     exit 1
 fi
 

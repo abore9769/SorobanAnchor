@@ -14,9 +14,38 @@
 
 set -euo pipefail
 
+usage() {
+    cat <<EOF
+Usage: $0 <bundle_dir_or_tarball>
+
+Validate a release artifact bundle (directory or .tar.gz tarball).
+
+Arguments:
+  <bundle_dir_or_tarball>  Path to the extracted bundle directory or a
+                           .tar.gz archive of the bundle.
+
+Options:
+  -h, --help               Show this help message and exit.
+
+Examples:
+  $0 dist/anchorkit-0.1.0.tar.gz
+  $0 dist/anchorkit-0.1.0
+
+Exit codes:
+  0 — all checks passed
+  1 — one or more checks failed, or invalid usage
+EOF
+}
+
 TARGET="${1:-}"
+case "${TARGET}" in
+    -h|--help)
+        usage
+        exit 0
+        ;;
+esac
 if [[ -z "${TARGET}" ]]; then
-    echo "Usage: $0 <bundle_dir_or_tarball>"
+    usage >&2
     exit 1
 fi
 

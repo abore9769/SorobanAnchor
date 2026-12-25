@@ -7,9 +7,36 @@
 
 set -euo pipefail
 
+usage() {
+  cat <<'EOF'
+Usage: ./scripts/snapshot_api.sh [OPTIONS]
+
+Generate a public API surface snapshot for AnchorKit.
+
+Options:
+  --dry-run    Print the snapshot path that would be written and exit
+  -h, --help   Show this help message and exit
+
+Requires: cargo (nightly toolchain), jq
+Output:   api_snapshots/anchorkit-<VERSION>.json
+
+Exit codes:
+  0  Snapshot generated (or dry-run/help completed)
+  1  Missing dependency (jq) or rustdoc JSON output not found
+EOF
+}
+
 DRY_RUN=false
 for arg in "$@"; do
-  [[ "$arg" == "--dry-run" ]] && DRY_RUN=true
+  case "$arg" in
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --dry-run)
+      DRY_RUN=true
+      ;;
+  esac
 done
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

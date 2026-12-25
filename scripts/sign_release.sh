@@ -41,12 +41,43 @@
 
 set -euo pipefail
 
+usage() {
+  cat <<'EOF'
+Usage: ./scripts/sign_release.sh [VERSION] [--dry-run]
+
+Sign SorobanAnchor release artifacts with GPG or minisign.
+
+Arguments:
+  VERSION     Optional semver string. Defaults to the value in Cargo.toml.
+
+Options:
+  --dry-run   Print the commands that would be executed without signing.
+  -h, --help  Show this help message and exit.
+
+Environment variables:
+  ANCHORKIT_SIGNING_BACKEND   gpg | minisign   (default: gpg)
+  ANCHORKIT_GPG_KEY_ID        GPG key fingerprint / email used for signing
+                              (required for gpg backend, otherwise uses the
+                              default GPG key)
+  ANCHORKIT_MINISIGN_KEY      Path to the minisign secret key
+                              (default: ~/.minisign/minisign.key)
+
+Exit codes:
+  0  Signing completed successfully (or help was requested)
+  1  Missing tarball, missing signing tool, or unknown signing backend
+EOF
+}
+
 # ── Argument parsing ──────────────────────────────────────────────────────────
 DRY_RUN=false
 VERIFY_EXAMPLE=false
 VERSION_ARG=""
 for arg in "$@"; do
   case "$arg" in
+    -h|--help)
+      usage
+      exit 0
+      ;;
     --dry-run) DRY_RUN=true ;;
     --verify-example) VERIFY_EXAMPLE=true ;;
     *) VERSION_ARG="$arg" ;;

@@ -53,6 +53,32 @@ Run pre-deployment validation:
 
 This validates all config files against the schema and checks dependencies.
 
+#### Offline-only validation mode
+
+Release reviewers who need to validate local files and artifacts without
+network access can run the full validation suite in offline mode:
+
+```bash
+./scripts/validate_all.sh --offline
+```
+
+Offline mode is intended for air-gapped environments, release review, and
+local artifact checks. It runs every local check (config schema validation,
+required fields, cross-field references, WASM artifact presence and checksum
+verification) and **skips all network-dependent checks**, including:
+
+- RPC endpoint reachability checks
+- Remote network passphrase / network profile lookups
+- Any check that would contact a Stellar/Soroban RPC host
+
+Skipped checks are reported in the output as `SKIP` with a short reason, so
+the summary remains readable and it is clear which checks did not run. The
+script exits non-zero only if a local check fails; skipped network checks do
+not fail the run.
+
+Without `--offline`, `./scripts/validate_all.sh` behaves exactly as before and
+performs the network-dependent checks as well.
+
 You can also run the offline validator directly, without any network access,
 to check config files before the full pre-deploy suite:
 
@@ -660,6 +686,9 @@ rejection is working as designed.
 1. Run `./scripts/validate_all.sh` for detailed errors
 2. Check config against `config_schema.json`
 3. Ensure required fields are present
+4. If you are validating without network access, run
+   `./scripts/validate_all.sh --offline` — network-dependent checks are
+   skipped and reported as `SKIP`
 
 ---
 

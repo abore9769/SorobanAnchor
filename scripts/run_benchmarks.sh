@@ -5,6 +5,7 @@
 #   ./scripts/run_benchmarks.sh                 # Run all benchmarks
 #   ./scripts/run_benchmarks.sh --save main     # Save results as baseline 'main'
 #   ./scripts/run_benchmarks.sh --compare main  # Compare against baseline 'main'
+#   ./scripts/run_benchmarks.sh --help          # Show this help and exit
 #
 # Results are written to target/criterion/ with HTML reports at
 # target/criterion/report/index.html.
@@ -14,6 +15,27 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR/.."
 
+usage() {
+  cat <<'EOF'
+Usage: scripts/run_benchmarks.sh [OPTIONS]
+
+Run the SorobanAnchor performance benchmark suite.
+
+Options:
+  (no options)          Run all benchmarks
+  --save <name>         Run benchmarks and save results as baseline <name>
+  --compare <name>      Run benchmarks and compare against baseline <name>
+  -h, --help            Show this help message and exit
+
+Exit codes:
+  0  Success (or help displayed)
+  1  Invalid usage, missing baseline name, or performance regression detected
+
+Results are written to target/criterion/ with HTML reports at
+target/criterion/report/index.html.
+EOF
+}
+
 echo "=== SorobanAnchor Performance Benchmarks ==="
 echo ""
 
@@ -21,6 +43,10 @@ BASELINE_NAME="${2:-}"
 MODE="${1:-}"
 
 case "$MODE" in
+  -h|--help)
+    usage
+    exit 0
+    ;;
   --save)
     if [ -z "$BASELINE_NAME" ]; then
       echo "Usage: $0 --save <baseline-name>"
@@ -56,6 +82,7 @@ case "$MODE" in
   *)
     echo "Unknown option: $MODE"
     echo "Usage: $0 [--save <name> | --compare <name>]"
+    echo "Run '$0 --help' for full usage information."
     exit 1
     ;;
 esac

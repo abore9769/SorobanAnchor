@@ -6,6 +6,33 @@
 
 set -e
 
+usage() {
+    cat <<'EOF'
+Usage: bash scripts/quality-check.sh [target]
+
+Run formatting, linting, and test checks for AnchorKit.
+
+Targets:
+  all      Run formatting, clippy (all targets/features), and tests (default)
+  native   Run formatting, clippy (native targets), and tests
+  wasm     Run formatting, clippy, and release build for wasm32-unknown-unknown
+
+Options:
+  -h, --help   Show this help message and exit
+
+Exit codes:
+  0  All requested checks passed
+  1  A check failed or an unknown target was provided
+EOF
+}
+
+case "${1:-}" in
+    -h|--help)
+        usage
+        exit 0
+        ;;
+esac
+
 TARGET="${1:-all}"
 
 # Run a test command while streaming its output, and on failure print a concise
@@ -94,6 +121,7 @@ case "$TARGET" in
     *)
         echo "Error: Unknown target '$TARGET'"
         echo "Valid targets: all, native, wasm"
+        echo "Run 'bash scripts/quality-check.sh --help' for usage."
         exit 1
         ;;
 esac

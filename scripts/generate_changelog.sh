@@ -14,8 +14,29 @@ DRY_RUN=false
 PREPEND=false
 TAG=""
 
+usage() {
+  cat <<'EOF'
+Usage: ./scripts/generate_changelog.sh [<tag>] [--dry-run] [--prepend]
+
+Generate or preview CHANGELOG.md from conventional commits.
+
+Options:
+  <tag>        Release tag to generate for (e.g. v1.2.3 or 1.2.3).
+               Defaults to the version in Cargo.toml.
+  --dry-run    Print the generated changelog to stdout without writing files.
+  --prepend    Prepend the generated section to CHANGELOG.md instead of
+               overwriting it.
+  -h, --help   Show this help message and exit.
+
+Exit codes:
+  0  Success (including --help).
+  1  git-cliff is not installed or generation failed.
+EOF
+}
+
 for arg in "$@"; do
   case "$arg" in
+    -h|--help) usage; exit 0 ;;
     --dry-run) DRY_RUN=true ;;
     --prepend) PREPEND=true ;;
     v*)        TAG="$arg" ;;

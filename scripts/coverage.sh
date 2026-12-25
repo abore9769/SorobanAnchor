@@ -4,6 +4,39 @@
 
 set -e
 
+usage() {
+    cat <<'EOF'
+Usage: scripts/coverage.sh [OPTIONS]
+
+Generate test coverage reports for critical modules
+(contract, rate_limiter, retry, transaction_state_tracker).
+
+Options:
+  -h, --help    Show this help message and exit
+
+Exit codes:
+  0  Coverage report generated successfully (or help displayed)
+  1  Coverage generation failed
+
+Output:
+  HTML report written to coverage/index.html
+EOF
+}
+
+for arg in "$@"; do
+    case "$arg" in
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $arg" >&2
+            usage >&2
+            exit 1
+            ;;
+    esac
+done
+
 COVERAGE_DIR="coverage"
 MODULES=("contract" "rate_limiter" "retry" "transaction_state_tracker")
 
